@@ -1,18 +1,23 @@
 package com.hrms.backend.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.hrms.backend.audit.Audit;
 import jakarta.persistence.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "employees")
+@Audit(entityType = "Employee")
 public class Employee {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "employee_code", nullable = false, unique = true)
-    private String employeeCode; // Matches "Employee ID" column
+    private String employeeCode;
 
+    // --- Personal Details ---
     @Column(name = "first_name", nullable = false)
     private String firstName;
 
@@ -22,18 +27,55 @@ public class Employee {
     private String email;
     private String phone;
 
-    private String department;   // Matches "Department" column
-    private String designation;  // Matches "Designation" column
-    private String status = "ACTIVE"; // Matches "Status" column
-    
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
+    private String gender;
+
+    @Column(length = 500)
+    private String address;
+
+    @Column(name = "emergency_contact_name")
+    private String emergencyContactName;
+
+    @Column(name = "emergency_contact_phone")
+    private String emergencyContactPhone;
+
+    // --- Employment Details ---
+    private String department;
+    private String designation;
+    private String status = "ACTIVE";
+
+    @Column(name = "joining_date")
+    private LocalDate joiningDate;
+
+    @Column(name = "employment_type")
+    private String employmentType; // FULL_TIME, CONTRACT, INTERN
+
     @Column(name = "state")
-    private String state; // e.g., "Telangana", "Maharashtra", "Karnataka"
-    
+    private String state;
+
+    // --- Statutory & Bank Details ---
+    @Column(name = "pan_number")
+    private String panNumber;
+
+    @Column(name = "uan_number")
+    private String uanNumber;
+
+    @Column(name = "pf_number")
+    private String pfNumber;
+
+    @Column(name = "esi_number")
+    private String esiNumber;
+
+    @Column(name = "bank_name")
+    private String bankName;
+
     @Column(name = "bank_account_number")
     private String bankAccountNumber;
 
-    @Column(name = "pan_number")
-    private String panNumber;
+    @Column(name = "ifsc_code")
+    private String ifscCode;
 
     @Column(name = "resume_s3_url")
     private String resumeS3Url;
@@ -43,23 +85,34 @@ public class Employee {
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
 
-    // NEW FIELD FOR N-8: Shift Relationship
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "shift_id")
     private Shift shift;
 
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
     public Employee() {}
 
-    public String getFullName() {
-        return firstName + " " + lastName;
-    }
-    public String getState() {
-        return state;
+    @PrePersist
+    protected void onCreate() {
+        LocalDateTime now = LocalDateTime.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+        if (this.status == null || this.status.isBlank()) {
+            this.status = "ACTIVE";
+        }
     }
 
-    public void setState(String state) {
-        this.state = state;
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
     }
+
+    public String getFullName() { return firstName + " " + lastName; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -73,22 +126,50 @@ public class Employee {
     public void setEmail(String email) { this.email = email; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+    public String getEmergencyContactName() { return emergencyContactName; }
+    public void setEmergencyContactName(String emergencyContactName) { this.emergencyContactName = emergencyContactName; }
+    public String getEmergencyContactPhone() { return emergencyContactPhone; }
+    public void setEmergencyContactPhone(String emergencyContactPhone) { this.emergencyContactPhone = emergencyContactPhone; }
     public String getDepartment() { return department; }
     public void setDepartment(String department) { this.department = department; }
     public String getDesignation() { return designation; }
     public void setDesignation(String designation) { this.designation = designation; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public LocalDate getJoiningDate() { return joiningDate; }
+    public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
+    public String getEmploymentType() { return employmentType; }
+    public void setEmploymentType(String employmentType) { this.employmentType = employmentType; }
+    public String getState() { return state; }
+    public void setState(String state) { this.state = state; }
+    public String getPanNumber() { return panNumber; }
+    public void setPanNumber(String panNumber) { this.panNumber = panNumber; }
+    public String getUanNumber() { return uanNumber; }
+    public void setUanNumber(String uanNumber) { this.uanNumber = uanNumber; }
+    public String getPfNumber() { return pfNumber; }
+    public void setPfNumber(String pfNumber) { this.pfNumber = pfNumber; }
+    public String getEsiNumber() { return esiNumber; }
+    public void setEsiNumber(String esiNumber) { this.esiNumber = esiNumber; }
+    public String getBankName() { return bankName; }
+    public void setBankName(String bankName) { this.bankName = bankName; }
+    public String getBankAccountNumber() { return bankAccountNumber; }
+    public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
+    public String getIfscCode() { return ifscCode; }
+    public void setIfscCode(String ifscCode) { this.ifscCode = ifscCode; }
     public String getResumeS3Url() { return resumeS3Url; }
     public void setResumeS3Url(String resumeS3Url) { this.resumeS3Url = resumeS3Url; }
     public Organization getOrganization() { return organization; }
     public void setOrganization(Organization organization) { this.organization = organization; }
-    
-    // NEW GETTER AND SETTER FOR SHIFT
     public Shift getShift() { return shift; }
     public void setShift(Shift shift) { this.shift = shift; }
-    public String getBankAccountNumber() { return bankAccountNumber; }
-    public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
-    public String getPanNumber() { return panNumber; }
-    public void setPanNumber(String panNumber) { this.panNumber = panNumber; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

@@ -12,7 +12,10 @@ export default function OnboardingPage() {
 
   // pre-fill with the logged-in employee's ID (read after first render)
   useEffect(() => {
-    if (employeeId) setId((current) => current || employeeId);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (employeeId) setId((current) => current || employeeId);
+    });
   }, [employeeId]);
   const [error, setError] = useState("");
 

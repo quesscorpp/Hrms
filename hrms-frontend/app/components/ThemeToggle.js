@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Sun, Moon } from "lucide-react";
 
 // The theme is saved per logged-in user (theme:<email>), so each person who
@@ -14,28 +14,54 @@ const getKey = () => {
   }
 };
 
+const getThemeSnapshot = () => {
+  try {
+    return localStorage.getItem(getKey()) || "dark";
+  } catch {
+    return "dark";
+  }
+};
+
+const getServerThemeSnapshot = () => "dark";
+
+const subscribeToTheme = (callback) => {
+  window.addEventListener("storage", callback);
+  window.addEventListener("theme-change", callback);
+
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener("theme-change", callback);
+  };
+};
+
 const applyTheme = (theme) => {
   document.documentElement.setAttribute("data-theme", theme);
 };
 
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState("dark");
+  const theme = useSyncExternalStore(
+    subscribeToTheme,
+    getThemeSnapshot,
+    getServerThemeSnapshot
+  );
 
-  // on load: apply this user's saved choice
+  // Apply the saved theme after the component mounts and whenever it changes.
   useEffect(() => {
-    const saved = localStorage.getItem(getKey()) || "dark";
-    applyTheme(saved);
-    setTheme(saved);
-  }, []);
+    applyTheme(theme);
+  }, [theme]);
 
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    applyTheme(next);
+
     try {
       localStorage.setItem(getKey(), next);
       localStorage.setItem("theme", next); // also used by the login page
-    } catch {}
+    } catch {
+      // The current page can still update even if local storage is unavailable.
+    }
+
+    applyTheme(next);
+    window.dispatchEvent(new Event("theme-change"));
   };
 
   return (

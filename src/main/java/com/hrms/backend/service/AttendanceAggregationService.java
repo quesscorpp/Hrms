@@ -1,0 +1,142 @@
+package com.hrms.backend.service;
+
+import com.hrms.backend.entity.Attendance;
+import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.Holiday;
+import com.hrms.backend.entity.Shift;
+import com.hrms.backend.repository.AttendanceRepository;
+import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.HolidayRepository;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.*;
+
+@Service
+public class AttendanceAggregationService {
+
+    private final EmployeeRepository employeeRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final HolidayRepository holidayRepository;
+    private final AttendanceCalculationService calculationService;
+
+    public AttendanceAggregationService(EmployeeRepository employeeRepository,
+                                        AttendanceRepository attendanceRepository,
+                                        HolidayRepository holidayRepository,
+                                        AttendanceCalculationService calculationService) {
+        this.employeeRepository = employeeRepository;
+        this.attendanceRepository = attendanceRepository;
+        this.holidayRepository = holidayRepository;
+        this.calculationService = calculationService;
+    }
+
+    // Runs daily at 23:30 IST to finalize Present / Late / Half-Day / Absent statuses
+    @Scheduled(cron = "0 30 23 * * *", zone = "Asia/Kolkata")
+    public void runDailyAggregationJob() {
+        aggregateForDate(LocalDate.now());
+    }
+
+    @Transactional
+    public Map<String, Object> aggregateForDate(LocalDate targetDate) {
+        LocalDate date = (targetDate != null) ? targetDate : LocalDate.now();
+        List<Employee> activeEmployees = employeeRepository.findByStatusIgnoreCase("ACTIVE");
+        List<Attendance> existingRecords = attendanceRepository.findByAttendanceDate(date);
+
+        Map<Long, Attendance> attendanceByEmpId = new HashMap<>();
+        for (Attendance att : existingRecords) {
+            if (att.getEmployee() != null && att.getEmployee().getId() != null) {
+                attendanceByEmpId.put(att.getEmployee().getId(), att);
+            }
+        }
+
+        Map<Long, Boolean> orgHolidayCache = new HashMap<>();
+
+        int present = 0;
+        int late = 0;
+        int halfDay = 0;
+        int incomplete = 0;
+        int absentMarked = 0;
+        int skippedNonWorking = 0;
+
+        for (Employee emp : activeEmployees) {
+            Attendance existing = attendanceByEmpId.get(emp.getId());
+            Shift shift = (existing != null && existing.getShift() != null) ? existing.getShift() : emp.getShift();
+
+            if (existing != null) {
+                if (existing.getCheckInTime() != null) {
+                    calculationService.calculateAttendanceMetrics(existing, shift);
+                    attendanceRepository.save(existing);
+                }
+                String status = existing.getStatus() != null ? existing.getStatus().toUpperCase(Locale.ROOT) : "";
+                switch (status) {
+                    case "PRESENT" -> present++;
+                    case "LATE" -> late++;
+                    case "HALF_DAY" -> halfDay++;
+                    case "ABSENT" -> absentMarked++;
+                    default -> incomplete++;
+                }
+                continue;
+            }
+
+            if (isWeeklyOff(emp, shift, date) || isHoliday(emp, date, orgHolidayCache)) {
+                skippedNonWorking++;
+                continue;
+            }
+
+            Attendance absent = new Attendance();
+            absent.setEmployee(emp);
+            absent.setShift(shift);
+            absent.setAttendanceDate(date);
+            absent.setWorkingMinutes(0L);
+            absent.setIsLate(false);
+            absent.setIsEarlyExit(false);
+            absent.setStatus("ABSENT");
+            attendanceRepository.save(absent);
+            absentMarked++;
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("date", date.toString());
+        summary.put("totalActiveEmployees", activeEmployees.size());
+        summary.put("present", present);
+        summary.put("late", late);
+        summary.put("halfDay", halfDay);
+        summary.put("incomplete", incomplete);
+        summary.put("absent", absentMarked);
+        summary.put("skippedNonWorking", skippedNonWorking);
+        return summary;
+    }
+
+    private boolean isWeeklyOff(Employee emp, Shift shift, LocalDate date) {
+        DayOfWeek dow = date.getDayOfWeek();
+        if (shift != null && shift.getWeeklyOffDays() != null && !shift.getWeeklyOffDays().isEmpty()) {
+            return shift.getWeeklyOffDays().contains(dow);
+        }
+        String config = (emp.getOrganization() != null && emp.getOrganization().getWeeklyOffDays() != null
+                && !emp.getOrganization().getWeeklyOffDays().isBlank())
+                ? emp.getOrganization().getWeeklyOffDays()
+                : "SATURDAY,SUNDAY";
+
+        for (String token : config.split(",")) {
+            if (token.trim().equalsIgnoreCase(dow.name())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isHoliday(Employee emp, LocalDate date, Map<Long, Boolean> cache) {
+        if (emp.getOrganization() == null || emp.getOrganization().getId() == null) {
+            return false;
+        }
+        Long orgId = emp.getOrganization().getId();
+        return cache.computeIfAbsent(orgId, id -> {
+            List<Holiday> holidays = holidayRepository
+                    .findByOrganization_IdAndHolidayDateBetweenAndActiveTrue(id, date, date);
+            return holidays != null && !holidays.isEmpty();
+        });
+    }
+}

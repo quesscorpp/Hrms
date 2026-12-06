@@ -171,7 +171,7 @@ export default function DashboardPage() {
 
             <button
               type="button"
-              onClick={() => (window.location.href = "/employees")}
+              onClick={() => window.location.assign(new URL("/employees", window.location.origin).href)}
               className="rounded-full bg-slate-700/40 px-4 py-1.5 text-xs font-medium transition hover:bg-slate-700/70"
             >
               View all

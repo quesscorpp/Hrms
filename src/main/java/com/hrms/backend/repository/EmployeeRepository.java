@@ -9,4 +9,6 @@ import java.util.Optional;
 public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     Optional<Employee> findFirstByEmailIgnoreCase(String email);
     List<Employee> findByStatusIgnoreCase(String status);
+    boolean existsByDepartmentIgnoreCase(String department);
+    boolean existsByDesignationIgnoreCase(String designation);
 }

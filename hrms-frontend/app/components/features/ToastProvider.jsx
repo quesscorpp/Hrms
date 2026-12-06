@@ -69,10 +69,17 @@ export function ToastProvider({ children }) {
 }
 
 function ToastItem({ toast, onClose }) {
+  // FIX: keep the latest onClose in a ref, so the timer is NOT restarted
+  // every time another toast is added and the list re-renders.
+  const closeRef = useRef(onClose);
   useEffect(() => {
-    const timer = setTimeout(onClose, AUTO_CLOSE_MS[toast.type] || 5000);
+    closeRef.current = onClose;
+  });
+
+  useEffect(() => {
+    const timer = setTimeout(() => closeRef.current(), AUTO_CLOSE_MS[toast.type] || 5000);
     return () => clearTimeout(timer);
-  }, [toast, onClose]);
+  }, [toast.id, toast.type]);
 
   return (
     <div

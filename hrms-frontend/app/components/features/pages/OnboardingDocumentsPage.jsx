@@ -53,7 +53,7 @@ export default function OnboardingDocumentsPage() {
   );
 
   useEffect(() => {
-    loadDocs();
+    queueMicrotask(() => loadDocs()); // deferred one tick (lint: set-state-in-effect)
     const timer = setInterval(() => loadDocs(true), POLL_MS);
     return () => clearInterval(timer);
   }, [loadDocs]);

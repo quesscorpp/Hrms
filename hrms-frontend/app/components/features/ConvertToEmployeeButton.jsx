@@ -94,7 +94,7 @@ export default function ConvertToEmployeeButton({ candidateId, name, email, phon
             </div>
 
             <p className="mt-3 text-xs text-slate-400">
-              A new employee record will be created, and the candidate's documents and
+              A new employee record will be created, and the candidate&apos;s documents and
               offer letter will be linked to it.
             </p>
 

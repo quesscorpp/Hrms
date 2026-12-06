@@ -31,16 +31,19 @@ export default function OrganizationPage() {
 
   // Only SUPER_ADMIN can open this page
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (user.role === "SUPER_ADMIN") {
-        setAllowed(true);
-      } else {
-        router.replace("/dashboard");
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (user.role === "SUPER_ADMIN") {
+          setAllowed(true);
+        } else {
+          router.replace("/dashboard");
+        }
+      } catch {
+        router.replace("/login");
       }
-    } catch {
-      router.replace("/login");
-    }
+    });
   }, [router]);
 
   // free the temporary preview image
@@ -196,6 +199,7 @@ export default function OrganizationPage() {
             <div className="flex items-center gap-4">
               <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg border border-dashed border-white/15 bg-slate-900/60 text-xs text-slate-400">
                 {preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={preview}
                     alt="Logo preview"

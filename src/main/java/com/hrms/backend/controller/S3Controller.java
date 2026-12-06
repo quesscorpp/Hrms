@@ -1,5 +1,6 @@
 package com.hrms.backend.controller;
 
+import com.hrms.backend.service.DocumentUploadService;
 import com.hrms.backend.service.S3Service;
 import java.io.IOException;
 import java.time.Duration;
@@ -20,14 +21,17 @@ public class S3Controller {
 
     private final S3Presigner s3Presigner;
     private final S3Service s3Service;
+    private final DocumentUploadService documentUploadService;
     private final String bucketName;
 
     public S3Controller(
             S3Presigner s3Presigner,
             S3Service s3Service,
+            DocumentUploadService documentUploadService,
             @Value("${aws.s3.bucket-name:local-test-bucket}") String bucketName) {
         this.s3Presigner = s3Presigner;
         this.s3Service = s3Service;
+        this.documentUploadService = documentUploadService;
         this.bucketName = bucketName;
     }
 
@@ -42,6 +46,33 @@ public class S3Controller {
         String fileUrl = s3Service.uploadLogo(file);
         response.put("url", fileUrl);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/documents/presigned-url")
+    public ResponseEntity<?> generateDocumentPresignedUrl(@RequestBody DocumentPresignRequest request) {
+        try {
+            Map<String, Object> result = documentUploadService.generateDocumentPresignedUrl(
+                    request.getFileName(),
+                    request.getContentType(),
+                    request.getFileSizeBytes(),
+                    request.getEmployeeId()
+            );
+            return ResponseEntity.ok(result);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @PostMapping("/documents/local-upload")
+    public ResponseEntity<?> uploadLocalDocument(
+            @RequestParam("key") String key,
+            @RequestParam("file") MultipartFile file) throws IOException {
+        try {
+            String url = documentUploadService.saveLocalDocument(key, file);
+            return ResponseEntity.ok(Map.of("url", url, "objectKey", key));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     @GetMapping("/presigned-url")
@@ -70,5 +101,21 @@ public class S3Controller {
         response.put("fileUrl", fileUrl);
 
         return ResponseEntity.ok(response);
+    }
+
+    public static class DocumentPresignRequest {
+        private String fileName;
+        private String contentType;
+        private Long fileSizeBytes;
+        private Long employeeId;
+
+        public String getFileName() { return fileName; }
+        public void setFileName(String fileName) { this.fileName = fileName; }
+        public String getContentType() { return contentType; }
+        public void setContentType(String contentType) { this.contentType = contentType; }
+        public Long getFileSizeBytes() { return fileSizeBytes; }
+        public void setFileSizeBytes(Long fileSizeBytes) { this.fileSizeBytes = fileSizeBytes; }
+        public Long getEmployeeId() { return employeeId; }
+        public void setEmployeeId(Long employeeId) { this.employeeId = employeeId; }
     }
 }

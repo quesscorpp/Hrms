@@ -39,17 +39,21 @@ public class LeavePolicyController {
 
     private boolean isAdmin(Authentication auth) {
         if (auth == null) return false;
+
+        boolean hasAuthority = auth.getAuthorities() != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                        || "ROLE_HR_ADMIN".equals(a.getAuthority()));
+        if (hasAuthority) return true;
+
         return userRepository.findByEmail(auth.getName())
                 .map(u -> u.getRole() != null &&
                         ("SUPER_ADMIN".equals(u.getRole().getName()) || "HR_ADMIN".equals(u.getRole().getName())))
                 .orElse(false);
     }
 
-    // AC 1: POST /api/v1/leave/policies creates a new policy
     @PostMapping("/leave/policies")
     public ResponseEntity<?> createPolicy(@RequestBody LeavePolicy policy, Authentication auth) {
         if (!isAdmin(auth)) {
-        	System.out.println(">>> CREATE POLICY CONTROLLER REACHED");
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("message", "Only HR Admin or Super Admin can create leave policies"));
         }
@@ -66,7 +70,11 @@ public class LeavePolicyController {
                     .body(Map.of("message", "Leave policy already exists for type: " + normalizedType));
         }
 
+        policy.setId(null);
         policy.setLeaveType(normalizedType);
+        if (policy.getCarryForwardAllowed() == null) {
+            policy.setCarryForwardAllowed(false);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(policyRepository.save(policy));
     }
 
@@ -75,7 +83,57 @@ public class LeavePolicyController {
         return ResponseEntity.ok(policyRepository.findAll());
     }
 
-    // AC 2 & 3: GET /api/v1/employees/{id}/leave-balances (Auto-initializes & prorates for mid-year joiners)
+    @PutMapping("/leave/policies/{id}")
+    public ResponseEntity<?> updatePolicy(@PathVariable Long id,
+                                          @RequestBody LeavePolicy body,
+                                          Authentication auth) {
+        if (!isAdmin(auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only HR Admin or Super Admin can edit leave policies"));
+        }
+
+        LeavePolicy existing = policyRepository.findById(id).orElse(null);
+        if (existing == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Leave policy not found"));
+        }
+
+        if (body.getLeaveType() == null || body.getLeaveType().trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "leaveType is required"));
+        }
+        if (body.getAnnualQuota() == null || body.getAnnualQuota() < 0) {
+            return ResponseEntity.badRequest().body(Map.of("message", "annualQuota must be 0 or greater"));
+        }
+
+        String normalizedType = body.getLeaveType().trim().toUpperCase();
+        if (policyRepository.existsByLeaveTypeIgnoreCaseAndIdNot(normalizedType, id)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Leave policy already exists for type: " + normalizedType));
+        }
+
+        existing.setLeaveType(normalizedType);
+        existing.setAnnualQuota(body.getAnnualQuota());
+        if (body.getCarryForwardAllowed() != null) {
+            existing.setCarryForwardAllowed(body.getCarryForwardAllowed());
+        }
+        return ResponseEntity.ok(policyRepository.save(existing));
+    }
+
+    @DeleteMapping("/leave/policies/{id}")
+    public ResponseEntity<?> deletePolicy(@PathVariable Long id, Authentication auth) {
+        if (!isAdmin(auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only HR Admin or Super Admin can delete leave policies"));
+        }
+        if (!policyRepository.existsById(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Leave policy not found"));
+        }
+
+        policyRepository.deleteById(id);
+        return ResponseEntity.ok(Map.of("message", "Leave policy deleted"));
+    }
+
     @GetMapping("/employees/{id}/leave-balances")
     public ResponseEntity<?> getEmployeeLeaveBalances(
             @PathVariable Long id,
@@ -92,7 +150,6 @@ public class LeavePolicyController {
             return ResponseEntity.ok(existingBalances);
         }
 
-        // Auto-initialize prorated balances based on joining date if not yet initialized
         LocalDate effectiveJoinDate = (joiningDate != null) ? joiningDate : LocalDate.of(currentYear, 1, 1);
         int remainingMonthsInYear = (effectiveJoinDate.getYear() == currentYear)
                 ? (12 - effectiveJoinDate.getMonthValue() + 1)

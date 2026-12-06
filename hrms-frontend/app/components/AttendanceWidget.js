@@ -35,22 +35,25 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
 
   // Browser storage is read only after mount; this avoids SSR localStorage errors.
   useEffect(() => {
-    if (suppliedEmployeeId) {
-      setEmployeeId(String(suppliedEmployeeId));
-      return;
-    }
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      const id = user.employeeId ?? user.employee?.id ?? "";
-      if (id !== "") setEmployeeId(String(id));
-      else {
-        // Compatibility fallback for Tintu's earlier login implementation.
-        const storedId = localStorage.getItem("employeeId");
-        if (storedId) setEmployeeId(storedId);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (suppliedEmployeeId) {
+        setEmployeeId(String(suppliedEmployeeId));
+        return;
       }
-    } catch {
-      setError("Could not read the logged-in employee details. Please log in again.");
-    }
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        const id = user.employeeId ?? user.employee?.id ?? "";
+        if (id !== "") setEmployeeId(String(id));
+        else {
+          // Compatibility fallback for Tintu's earlier login implementation.
+          const storedId = localStorage.getItem("employeeId");
+          if (storedId) setEmployeeId(storedId);
+        }
+      } catch {
+        setError("Could not read the logged-in employee details. Please log in again.");
+      }
+    });
   }, [suppliedEmployeeId]);
 
   useEffect(() => {
@@ -58,25 +61,57 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
     return () => window.clearInterval(timer);
   }, []);
 
+  // const loadToday = useCallback(async () => {
+  //   if (!employeeId) return;
+  //   setLoading(true);
+  //   setError("");
+  //   try {
+  //     const data = await getTodayAttendance(employeeId);
+  //     setToday(data || {});
+  //   } catch (err) {
+  //     setToday(null);
+  //     setError(err.message || "Could not load today's attendance.");
+  //   } finally {
+  //     setLoading(false);
+  //   }
+  // }, [employeeId]);
   const loadToday = useCallback(async () => {
-    if (!employeeId) return;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await getTodayAttendance(employeeId);
-      setToday(data || {});
-    } catch (err) {
+  if (!employeeId) {
+    setToday(null);
+    setLoading(false);
+    return;
+  }
+
+  setLoading(true);
+  setError("");
+
+  try {
+    const data = await getTodayAttendance(employeeId);
+    setToday(data || {});
+  } catch (err) {
+    setToday(null);
+    setError(err.message || "Could not load today's attendance.");
+  } finally {
+    setLoading(false);
+  }
+}, [employeeId]);
+
+  // useEffect(() => {
+  //   if (employeeId) loadToday();
+  // }, [employeeId, loadToday]);
+useEffect(() => {
+  // deferred one tick: React warns about setState called directly in an effect body
+  queueMicrotask(() => {
+    if (!employeeId) {
       setToday(null);
-      setError(err.message || "Could not load today's attendance.");
-    } finally {
       setLoading(false);
+      return;
     }
-  }, [employeeId]);
 
-  useEffect(() => {
-    if (employeeId) loadToday();
-  }, [employeeId, loadToday]);
-
+    setLoading(true);
+    loadToday();
+  });
+}, [employeeId, loadToday]);
   const saveEmployeeId = (event) => {
     event.preventDefault();
     const value = idInput.trim();

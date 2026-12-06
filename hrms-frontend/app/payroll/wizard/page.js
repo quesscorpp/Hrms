@@ -100,14 +100,17 @@ export default function PayrollWizardPage() {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      setFullView(canSeeNet(user.role));
-      if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
-      else router.replace("/dashboard");
-    } catch {
-      router.replace("/login");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        setFullView(canSeeNet(user.role));
+        if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
+        else router.replace("/dashboard");
+      } catch {
+        router.replace("/login");
+      }
+    });
   }, [router]);
 
   const loadBatch = useCallback(async () => {
@@ -125,7 +128,10 @@ export default function PayrollWizardPage() {
   }, [month]);
 
   useEffect(() => {
-    if (allowed && step === 1) loadBatch();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (allowed && step === 1) loadBatch();
+    });
   }, [allowed, step, loadBatch]);
 
   const status = batch?.status || "";
@@ -207,7 +213,7 @@ export default function PayrollWizardPage() {
   // ---- step 4 : process ----
   useEffect(() => {
     if (!processing) {
-      setProgress(null);
+      queueMicrotask(() => setProgress(null)); // deferred one tick (lint: set-state-in-effect)
       return;
     }
     let stop = false;

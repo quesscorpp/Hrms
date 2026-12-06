@@ -26,7 +26,6 @@ export default function EmployeeViewPage() {
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
       const result = await callApi(() => getEmployeeById(id));
       if (result.ok) setEmp(result.data);
       else if (result.status === 404) setError("Employee not found.");

@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Alert from "../Alert.jsx";
 import PayrollDraftTable from "../PayrollDraftTable.jsx";
 import PayrollAuditModal from "../PayrollAuditModal.jsx";
+import BulkActionToolbar from "../BulkActionToolbar.jsx";
+import PayrollFilters, { EMPTY_FILTERS, applyFilters } from "../PayrollFilters.jsx";
+import { useToast } from "../ToastProvider.jsx";
+import { calculateSingle, normalizeCalculation } from "../../../../services/features/payrollPreviewService.js";
 import {
   AUDIT_LOG_ENABLED,
   adjustPayroll,
@@ -21,13 +25,16 @@ import { formatMoney } from "../../../../services/features/utils/salaryHelpers.j
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 import { useSession } from "../../../../services/features/utils/useSession.js";
+import { canSeeNet, MASK } from "../../../../services/payrollRoleView.js";
 import { exportPayrollExcel } from "../../../../services/features/utils/exportPayrollExcel.js";
 import { getBatch, isLockedStatus } from "../../../../services/features/payrollBatchService.js";
 
 export default function PayrollDraftPage() {
   const { role, ready } = useSession();
+  const toast = useToast();
   const canView = DRAFT_VIEW_ROLES.includes(role);
   const canEdit = ADJUST_ROLES.includes(role);
+  const fullView = canSeeNet(role); // S-25: Finance Admin / Super Admin see deductions and net pay, HR sees gross only
 
   const [month, setMonth] = useState(currentMonth());
   const [draft, setDraft] = useState(null);
@@ -38,6 +45,11 @@ export default function PayrollDraftPage() {
   const [historyRow, setHistoryRow] = useState(null);
   const [adjustedIds, setAdjustedIds] = useState(new Set()); // rows saved in this session
   const [batchStatus, setBatchStatus] = useState(""); // DRAFT / PROCESSING / APPROVED / LOCKED
+  const [filters, setFilters] = useState(EMPTY_FILTERS); // T-27
+  const [selectedIds, setSelectedIds] = useState(new Set()); // T-23
+  const [marks, setMarks] = useState({}); // T-23 review marks { rowId: "APPROVED" | "REJECTED" }
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(null);
 
   const loadDraft = useCallback(
     async (silent = false) => {
@@ -60,10 +72,13 @@ export default function PayrollDraftPage() {
   );
 
   useEffect(() => {
-    if (canView) {
-      setAlert({ type: "", message: "" });
-      loadDraft();
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (canView) {
+        setAlert({ type: "", message: "" });
+        loadDraft();
+      }
+    });
   }, [canView, loadDraft]);
 
   // N-19: when the month's batch is LOCKED the backend refuses every change (403),
@@ -110,13 +125,94 @@ export default function PayrollDraftPage() {
     [draft, adjustedIds]
   );
 
+  const departments = useMemo(
+    () => [...new Set(rows.map((r) => r.department).filter((d) => d && d !== "—"))].sort(),
+    [rows]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      [r.code, r.name, r.department].join(" ").toLowerCase().includes(q)
-    );
-  }, [rows, query]);
+    const bySearch = q
+      ? rows.filter((r) => [r.code, r.name, r.department].join(" ").toLowerCase().includes(q))
+      : rows;
+    return applyFilters(bySearch, filters, marks, fullView); // T-27: status + department + salary range together
+  }, [rows, query, filters, marks, fullView]);
+
+  // T-23: review marks are kept per month in this browser
+  useEffect(() => {
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      setSelectedIds(new Set());
+      try {
+        setMarks(JSON.parse(sessionStorage.getItem(`draft-marks-${month}`) || "{}"));
+      } catch {
+        setMarks({});
+      }
+    });
+  }, [month]);
+
+  const saveMarks = (next) => {
+    setMarks(next);
+    try {
+      sessionStorage.setItem(`draft-marks-${month}`, JSON.stringify(next));
+    } catch {
+      /* storage blocked: marks only live on screen */
+    }
+  };
+
+  const toggleRow = (id) =>
+    setSelectedIds((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const toggleAll = (ticked) => setSelectedIds(ticked ? new Set(filtered.map((r) => r.id)) : new Set());
+
+  const selectedRows = rows.filter((r) => selectedIds.has(r.id));
+
+  const markSelected = (value) => {
+    const next = { ...marks };
+    selectedRows.forEach((r) => (next[r.id] = value));
+    saveMarks(next);
+    toast.success(`${selectedRows.length} employee(s) marked ${value === "APPROVED" ? "Approved" : "Rejected"}`);
+    setSelectedIds(new Set());
+  };
+
+  // T-23 "Recalculate Selected": the server calculates every ticked employee (calculate-single) and the
+  // result is saved with the adjust API. One by one, so the server is not flooded and a failure
+  // of one employee does not stop the others.
+  const recalcSelected = async () => {
+    if (locked) {
+      toast.error("This payroll is locked. Recalculation is disabled.");
+      return;
+    }
+    const list = selectedRows;
+    setBulkBusy(true);
+    const failures = [];
+    let success = 0;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      setBulkProgress({ done: i, total: list.length });
+      if (!r.employeeId) {
+        failures.push(`${r.name} - no employee id`);
+        continue;
+      }
+      const calc = await callApi(() => calculateSingle(r.employeeId, {}));
+      if (!calc.ok) {
+        failures.push(`${r.name} - ${getErrorMessage(calc)}`);
+        continue;
+      }
+      const c = normalizeCalculation(calc.data);
+      const saved = await handleApplyCalc(r, c);
+      if (saved.ok) success += 1;
+      else failures.push(`${r.name} - ${saved.error || "could not save"}`);
+    }
+    setBulkProgress(null);
+    setBulkBusy(false);
+    setSelectedIds(new Set());
+    toast.bulk({ label: "Employees", total: list.length, success, failed: failures.length, failures });
+  };
 
   const totals = useMemo(
     () =>
@@ -143,7 +239,7 @@ export default function PayrollDraftPage() {
   const handleExport = async () => {
     setAlert({ type: "", message: "" });
     try {
-      await exportPayrollExcel(filtered, month);
+      await exportPayrollExcel(filtered, month, { includeNet: fullView });
     } catch {
       setAlert({ type: "error", message: "Could not create the Excel file. Please try again." });
     }
@@ -250,25 +346,52 @@ export default function PayrollDraftPage() {
         <div>
           <p className="text-xs uppercase text-slate-400">Total Deductions</p>
           <p className="mt-1 text-lg font-semibold text-slate-100">
-            {formatMoney(totals.deductions, currency)}
+            {fullView ? formatMoney(totals.deductions, currency) : MASK}
           </p>
         </div>
         <div>
           <p className="text-xs uppercase text-slate-400">Total Net Pay</p>
           <p className="mt-1 text-lg font-bold text-sky-300">
-            {formatMoney(totals.net, currency)}
+            {fullView ? formatMoney(totals.net, currency) : MASK}
           </p>
         </div>
       </div>
 
+      <PayrollFilters
+        filters={filters}
+        onChange={setFilters}
+        departments={departments}
+        shown={filtered.length}
+        total={rows.length}
+        showNetRange={fullView}
+      />
+
+      {canEdit && !locked && (
+        <BulkActionToolbar
+          count={selectedIds.size}
+          busy={bulkBusy}
+          progress={bulkProgress}
+          onApprove={() => markSelected("APPROVED")}
+          onReject={() => markSelected("REJECTED")}
+          onRecalculate={recalcSelected}
+          onClear={() => setSelectedIds(new Set())}
+        />
+      )}
+
       <PayrollDraftTable
         rows={filtered}
+        selectable={canEdit && !locked}
+        selectedIds={selectedIds}
+        onToggle={toggleRow}
+        onToggleAll={toggleAll}
+        marks={marks}
         currency={currency}
         canEdit={canEdit}
         locked={locked}
         loading={loading}
-        resetKey={`${month}|${query}`}
-        showHistory={AUDIT_LOG_ENABLED}
+        resetKey={`${month}|${query}|${JSON.stringify(filters)}`}
+        showHistory={AUDIT_LOG_ENABLED && fullView}
+        maskMoney={!fullView}
         month={month}
         onAdjust={handleAdjust}
         onApplyCalc={handleApplyCalc}

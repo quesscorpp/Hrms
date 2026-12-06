@@ -5,6 +5,7 @@ import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -12,11 +13,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @RestController
@@ -27,19 +28,21 @@ public class AttendanceController {
     private final AttendanceRepository attendanceRepository;
     private final EmployeeRepository employeeRepository;
     private final AttendanceCalculationService calculationService;
+    private final AttendanceAggregationService attendanceAggregationService;
     private final StringRedisTemplate redisTemplate;
 
     public AttendanceController(AttendanceRepository attendanceRepository,
                                 EmployeeRepository employeeRepository,
                                 AttendanceCalculationService calculationService,
+                                AttendanceAggregationService attendanceAggregationService,
                                 StringRedisTemplate redisTemplate) {
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
         this.calculationService = calculationService;
+        this.attendanceAggregationService = attendanceAggregationService;
         this.redisTemplate = redisTemplate;
     }
 
-    // Helper method to convert Entity to DTO
     private DailyAttendanceResponse mapToResponse(Attendance att) {
         String empName = att.getEmployee().getFirstName() + " " + att.getEmployee().getLastName();
         String deptName = att.getEmployee().getDepartment() != null ? att.getEmployee().getDepartment() : "General";
@@ -59,7 +62,6 @@ public class AttendanceController {
         );
     }
 
-    // 1. Task T-8: Check today's clock-in status for the Employee Dashboard Widget
     @GetMapping("/today/{employeeId}")
     public ResponseEntity<?> getTodayStatus(@PathVariable Long employeeId) {
         LocalDate today = LocalDate.now();
@@ -78,7 +80,6 @@ public class AttendanceController {
                 )));
     }
 
-    // 2. Task T-8 & J-8/J-9: Employee Clock-In (Prevents double check-in + Caches in Redis for 24h)
     @PostMapping("/check-in")
     public ResponseEntity<?> checkIn(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
@@ -107,12 +108,11 @@ public class AttendanceController {
         calculationService.calculateAttendanceMetrics(attendance, emp.getShift());
         Attendance saved = attendanceRepository.save(attendance);
 
-        // Cache check-in event in AWS ElastiCache Redis for 24 hours (86400 seconds)
         try {
             String redisKey = "attendance:checkin:EMP" + String.format("%03d", employeeId);
-            redisTemplate.opsForValue().set(redisKey, now.toString(), 86400, TimeUnit.SECONDS);
+            redisTemplate.opsForValue().set(redisKey, now.toString(), Duration.ofHours(24));
         } catch (Exception ignored) {
-            // Prevents API failure if local SSH tunnel to Redis is closed
+            // Prevents API failure if Redis is unreachable locally
         }
 
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -122,7 +122,6 @@ public class AttendanceController {
         ));
     }
 
-    // 3. Task T-8 & N-9: Employee Clock-Out (Calculates working hours, break deduction & early exit)
     @PostMapping("/check-out")
     public ResponseEntity<?> checkOut(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
@@ -156,7 +155,6 @@ public class AttendanceController {
         ));
     }
 
-    // 4. Task N-9: Get Daily Attendance by Single Date
     @GetMapping("/daily/{date}")
     public ResponseEntity<List<DailyAttendanceResponse>> getDailyAttendance(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
@@ -169,7 +167,6 @@ public class AttendanceController {
         return ResponseEntity.ok(response);
     }
 
-    // 5. Task S-9: Get Attendance History with Filters (Date Range, Department, Status)
     @GetMapping("/history")
     public ResponseEntity<List<DailyAttendanceResponse>> getAttendanceHistory(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -189,5 +186,12 @@ public class AttendanceController {
                 .collect(Collectors.toList());
 
         return ResponseEntity.ok(filtered);
+    }
+
+    // N-41: Manual trigger for daily attendance aggregation job
+    @PostMapping("/aggregate")
+    public ResponseEntity<?> triggerDailyAggregation(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
     }
 }

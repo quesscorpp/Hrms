@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
@@ -5,95 +6,226 @@ import { useRouter } from "next/navigation";
 import MainLayout from "../components/MainLayout";
 import AttendanceFilters from "../components/AttendanceFilters";
 import AttendanceTable from "../components/AttendanceTable";
-import { Users, UserCheck, Clock, UserX, AlertCircle } from "lucide-react";
-import { getAttendance, defaultRange, daysBetween } from "@/services/attendanceService";
+import {
+  Users,
+  UserCheck,
+  Clock,
+  UserX,
+  AlertCircle,
+} from "lucide-react";
+import {
+  getAttendance,
+  defaultRange,
+  daysBetween,
+} from "@/services/attendanceService";
 
 const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_ADMIN"];
-const MAX_DAYS = 93; // about 3 months per search
+const MAX_DAYS = 93;
 
-const emptyFilters = () => ({ search: "", department: "", status: "", ...defaultRange() });
+const emptyFilters = () => ({
+  search: "",
+  department: "",
+  status: "",
+  ...defaultRange(),
+});
 
 export default function AttendancePage() {
   const router = useRouter();
 
   const [allowed, setAllowed] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [filters, setFilters] = useState(emptyFilters);
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
   const latestRequest = useRef(0);
 
-  // Only SUPER_ADMIN and HR_ADMIN can open this page
+  // Check the logged-in user's role.
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (ALLOWED_ROLES.includes(user.role)) {
-        setAllowed(true);
-      } else {
-        router.replace("/dashboard");
+    let active = true;
+
+    const checkAccess = async () => {
+      await Promise.resolve();
+
+      try {
+        const user = JSON.parse(
+          localStorage.getItem("user") || "{}"
+        );
+
+        if (!active) return;
+
+        if (ALLOWED_ROLES.includes(user.role)) {
+          setAllowed(true);
+        } else {
+          router.replace("/dashboard");
+        }
+      } catch {
+        router.replace("/login");
+      } finally {
+        if (active) setAuthChecked(true);
       }
-    } catch {
-      router.replace("/login");
-    }
+    };
+
+    checkAccess();
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
-  // date range problems are shown inside the filter bar
   const { from, to } = filters;
-  let rangeError = "";
-  if (!from || !to) rangeError = "Please choose both dates.";
-  else if (from > to) rangeError = "The start date must be before the end date.";
-  else if (daysBetween(from, to) > MAX_DAYS) rangeError = `Please choose a range of ${MAX_DAYS} days or less.`;
 
-  // load from the API whenever the date range changes
-  // (department, status and search are filtered in the browser)
+  let rangeError = "";
+
+  if (!from || !to) {
+    rangeError = "Please choose both dates.";
+  } else if (from > to) {
+    rangeError =
+      "The start date must be before the end date.";
+  } else if (daysBetween(from, to) > MAX_DAYS) {
+    rangeError =
+      `Please choose a range of ${MAX_DAYS} days or less.`;
+  }
+
+  // Load attendance records from the backend.
   useEffect(() => {
     if (!allowed || rangeError) return;
-    const requestId = ++latestRequest.current;
-    setLoading(true);
-    setError("");
 
-    getAttendance({ from, to })
-      .then((data) => {
-        if (requestId === latestRequest.current) setRecords(data);
-      })
-      .catch((err) => {
-        if (requestId === latestRequest.current) {
-          setRecords([]);
-          setError(err.message || "Could not load attendance");
+    let active = true;
+    const requestId = ++latestRequest.current;
+
+    const loadAttendance = async () => {
+      await Promise.resolve();
+
+      if (!active) return;
+
+      setLoading(true);
+      setError("");
+
+      try {
+        const data = await getAttendance({ from, to });
+
+        if (
+          active &&
+          requestId === latestRequest.current
+        ) {
+          setRecords(data);
         }
-      })
-      .finally(() => {
-        if (requestId === latestRequest.current) setLoading(false);
-      });
+      } catch (err) {
+        if (
+          active &&
+          requestId === latestRequest.current
+        ) {
+          setRecords([]);
+          setError(
+            err.message || "Could not load attendance"
+          );
+        }
+      } finally {
+        if (
+          active &&
+          requestId === latestRequest.current
+        ) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadAttendance();
+
+    return () => {
+      active = false;
+    };
   }, [allowed, from, to, rangeError]);
 
   const departments = useMemo(
-    () => [...new Set(records.map((r) => r.department).filter((d) => d && d !== "-"))].sort(),
+    () =>
+      [
+        ...new Set(
+          records
+            .map((record) => record.department)
+            .filter(
+              (department) =>
+                department && department !== "-"
+            )
+        ),
+      ].sort(),
     [records]
   );
 
   const filtered = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
-    return records.filter((r) => {
-      if (filters.department && r.department !== filters.department) return false;
-      if (filters.status && r.status !== filters.status) return false;
-      if (q && !r.employeeName.toLowerCase().includes(q) && !r.employeeCode.toLowerCase().includes(q)) {
+    const query = filters.search.trim().toLowerCase();
+
+    return records.filter((record) => {
+      if (
+        filters.department &&
+        record.department !== filters.department
+      ) {
         return false;
       }
+
+      if (
+        filters.status &&
+        record.status !== filters.status
+      ) {
+        return false;
+      }
+
+      if (
+        query &&
+        !record.employeeName
+          .toLowerCase()
+          .includes(query) &&
+        !record.employeeCode
+          .toLowerCase()
+          .includes(query)
+      ) {
+        return false;
+      }
+
       return true;
     });
-  }, [records, filters.department, filters.status, filters.search]);
+  }, [
+    records,
+    filters.department,
+    filters.status,
+    filters.search,
+  ]);
 
-  const count = (status) => filtered.filter((r) => r.status === status).length;
+  const count = (status) =>
+    filtered.filter(
+      (record) => record.status === status
+    ).length;
 
   const cards = [
-    { label: "Total Records", value: filtered.length, icon: Users, iconStyle: "bg-sky-500/15 text-sky-400" },
-    { label: "Present", value: count("PRESENT"), icon: UserCheck, iconStyle: "bg-green-500/15 text-green-400" },
-    { label: "Late", value: count("LATE"), icon: Clock, iconStyle: "bg-orange-500/15 text-orange-400" },
-    { label: "Absent", value: count("ABSENT"), icon: UserX, iconStyle: "bg-red-500/15 text-red-400" },
+    {
+      label: "Total Records",
+      value: filtered.length,
+      icon: Users,
+      iconStyle: "bg-sky-500/15 text-sky-400",
+    },
+    {
+      label: "Present",
+      value: count("PRESENT"),
+      icon: UserCheck,
+      iconStyle: "bg-green-500/15 text-green-400",
+    },
+    {
+      label: "Late",
+      value: count("LATE"),
+      icon: Clock,
+      iconStyle: "bg-orange-500/15 text-orange-400",
+    },
+    {
+      label: "Absent",
+      value: count("ABSENT"),
+      icon: UserX,
+      iconStyle: "bg-red-500/15 text-red-400",
+    },
   ];
 
-  if (!allowed) return null;
+  if (!authChecked || !allowed) return null;
 
   return (
     <MainLayout>
@@ -101,6 +233,7 @@ export default function AttendancePage() {
         <h1 className="inline-block border-b-[3px] border-green-500 pb-1 text-2xl font-medium text-slate-100 md:text-3xl">
           Attendance History
         </h1>
+
         <p className="mt-3 text-sm text-slate-400">
           Check-in, check-out and working hours of all employees.
         </p>
@@ -113,22 +246,26 @@ export default function AttendancePage() {
         </div>
       )}
 
-      {/* summary of the filtered result */}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((item) => {
           const Icon = item.icon;
+
           return (
             <div
               key={item.label}
               className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-5"
             >
               <div>
-                <p className="text-sm text-slate-400">{item.label}</p>
+                <p className="text-sm text-slate-400">
+                  {item.label}
+                </p>
+
                 <p className="mt-1 text-3xl font-semibold text-slate-100">
                   {loading ? "..." : item.value}
                 </p>
               </div>
-              <div className={`flex h-12 w-12 items-center justify-center rounded-xl ${item.iconStyle}`}>
+
+              <div className={`rounded-xl p-3 ${item.iconStyle}`}>
                 <Icon size={22} />
               </div>
             </div>
@@ -136,19 +273,17 @@ export default function AttendancePage() {
         })}
       </div>
 
-      {/* Tintu: filter / search component */}
-      <div className="mb-6">
-        <AttendanceFilters
-          value={filters}
-          onChange={setFilters}
-          departments={departments}
-          onReset={() => setFilters(emptyFilters())}
-          error={rangeError}
-        />
-      </div>
+      <AttendanceFilters
+        filters={filters}
+        setFilters={setFilters}
+        departments={departments}
+        rangeError={rangeError}
+      />
 
-      {/* Srilekha: main table */}
-      <AttendanceTable records={filtered} loading={loading} />
+      <AttendanceTable
+        records={filtered}
+        loading={loading}
+      />
     </MainLayout>
   );
 }
