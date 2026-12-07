@@ -32,25 +32,29 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
   const [error, setError] = useState("");
   const [notice, setNotice] = useState({ type: "", message: "" });
   const busy = useRef(false);
+  const [pending, setPending] = useState(""); // "in" | "out" while a request is running
 
   // Browser storage is read only after mount; this avoids SSR localStorage errors.
   useEffect(() => {
-    if (suppliedEmployeeId) {
-      setEmployeeId(String(suppliedEmployeeId));
-      return;
-    }
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      const id = user.employeeId ?? user.employee?.id ?? "";
-      if (id !== "") setEmployeeId(String(id));
-      else {
-        // Compatibility fallback for Tintu's earlier login implementation.
-        const storedId = localStorage.getItem("employeeId");
-        if (storedId) setEmployeeId(storedId);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (suppliedEmployeeId) {
+        setEmployeeId(String(suppliedEmployeeId));
+        return;
       }
-    } catch {
-      setError("Could not read the logged-in employee details. Please log in again.");
-    }
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        const id = user.employeeId ?? user.employee?.id ?? "";
+        if (id !== "") setEmployeeId(String(id));
+        else {
+          // Compatibility fallback for Tintu's earlier login implementation.
+          const storedId = localStorage.getItem("employeeId");
+          if (storedId) setEmployeeId(storedId);
+        }
+      } catch {
+        setError("Could not read the logged-in employee details. Please log in again.");
+      }
+    });
   }, [suppliedEmployeeId]);
 
   useEffect(() => {
@@ -58,25 +62,57 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
     return () => window.clearInterval(timer);
   }, []);
 
+  // const loadToday = useCallback(async () => {
+  //   if (!employeeId) return;
+  //   setLoading(true);
+  //   setError("");
+  //   try {
+  //     const data = await getTodayAttendance(employeeId);
+  //     setToday(data || {});
+  //   } catch (err) {
+  //     setToday(null);
+  //     setError(err.message || "Could not load today's attendance.");
+  //   } finally {
+  //     setLoading(false);
+  //   }
+  // }, [employeeId]);
   const loadToday = useCallback(async () => {
-    if (!employeeId) return;
-    setLoading(true);
-    setError("");
-    try {
-      const data = await getTodayAttendance(employeeId);
-      setToday(data || {});
-    } catch (err) {
+  if (!employeeId) {
+    setToday(null);
+    setLoading(false);
+    return;
+  }
+
+  setLoading(true);
+  setError("");
+
+  try {
+    const data = await getTodayAttendance(employeeId);
+    setToday(data || {});
+  } catch (err) {
+    setToday(null);
+    setError(err.message || "Could not load today's attendance.");
+  } finally {
+    setLoading(false);
+  }
+}, [employeeId]);
+
+  // useEffect(() => {
+  //   if (employeeId) loadToday();
+  // }, [employeeId, loadToday]);
+useEffect(() => {
+  // deferred one tick: React warns about setState called directly in an effect body
+  queueMicrotask(() => {
+    if (!employeeId) {
       setToday(null);
-      setError(err.message || "Could not load today's attendance.");
-    } finally {
       setLoading(false);
+      return;
     }
-  }, [employeeId]);
 
-  useEffect(() => {
-    if (employeeId) loadToday();
-  }, [employeeId, loadToday]);
-
+    setLoading(true);
+    loadToday();
+  });
+}, [employeeId, loadToday]);
   const saveEmployeeId = (event) => {
     event.preventDefault();
     const value = idInput.trim();
@@ -92,21 +128,26 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
   const checkedIn = Boolean(today?.checkedIn || today?.checkInTime || today?.checkIn);
   const checkedOut = Boolean(today?.checkedOut || today?.checkOutTime || today?.checkOut);
   const completed = checkedIn && checkedOut;
-  const buttonLabel = submitting
-    ? "Please wait..."
-    : completed
-      ? "Attendance completed for today"
-      : checkedIn
-        ? "Clock Out"
-        : "Clock In";
+  // T-38 button rules:
+  //   Check In  : only before the first check-in of the day
+  //   Check Out : only after check-in and before check-out
+  const canCheckIn = !loading && Boolean(today) && !submitting && !checkedIn;
+  const canCheckOut = !loading && Boolean(today) && !submitting && checkedIn && !checkedOut;
+  const hint = completed
+    ? "You have checked in and out for today. See you tomorrow!"
+    : checkedIn
+      ? "You are checked in. Press Check Out when you leave."
+      : "Press Check In to start your day.";
 
-  const handleAttendance = async () => {
+  const handleAttendance = async (kind) => {
+    const isClockIn = kind === "in";
     if (busy.current || !employeeId || !today || completed) return;
+    if (isClockIn ? checkedIn : !checkedIn) return; // wrong button for the current state
     busy.current = true;
+    setPending(kind);
     setSubmitting(true);
     setNotice({ type: "", message: "" });
     try {
-      const isClockIn = !checkedIn;
       const result = isClockIn ? await checkIn(employeeId) : await checkOut(employeeId);
       await loadToday();
       const recordedTime = isClockIn
@@ -114,7 +155,7 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
         : result?.checkOutTime || result?.time;
       setNotice({
         type: "success",
-        message: `${isClockIn ? "Clocked in" : "Clocked out"} successfully${recordedTime ? ` at ${recordedTime}` : ""}.`,
+        message: `${isClockIn ? "Checked in" : "Checked out"} successfully${recordedTime ? ` at ${recordedTime}` : ""}.`,
       });
     } catch (err) {
       setNotice({ type: "error", message: err.message || "Attendance action failed." });
@@ -122,6 +163,7 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
       await loadToday();
     } finally {
       setSubmitting(false);
+      setPending("");
       busy.current = false;
     }
   };
@@ -179,16 +221,20 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
             <p className="mt-3 text-sm text-slate-400">Working time today: <span className="font-semibold text-slate-200">{formatMinutes(today.workingMinutes)}</span></p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <Button onClick={handleAttendance} loading={submitting} disabled={loading || !today || completed}
-              variant={checkedIn ? "danger" : "success"} className="min-w-48">
-              {checkedIn ? <LogOut size={16} /> : <LogIn size={16} />}
-              {buttonLabel}
+            <Button onClick={() => handleAttendance("in")} loading={pending === "in"} disabled={!canCheckIn}
+              variant="success" className="min-w-36">
+              <LogIn size={16} /> Check In
+            </Button>
+            <Button onClick={() => handleAttendance("out")} loading={pending === "out"} disabled={!canCheckOut}
+              variant="danger" className="min-w-36">
+              <LogOut size={16} /> Check Out
             </Button>
             <Button variant="secondary" onClick={loadToday} disabled={loading || submitting}>
               <RefreshCw size={15} /> {loading ? "Refreshing..." : "Refresh"}
             </Button>
             <span className="text-xs text-slate-500">Employee ID: {employeeId}</span>
           </div>
+          <p className="mt-3 text-xs text-slate-400">{hint}</p>
         </>
       )}
     </section>
