@@ -1,8 +1,11 @@
 package com.hrms.backend.entity;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hrms.backend.audit.Audit;
 import jakarta.persistence.*;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -41,6 +44,9 @@ public class Employee {
     @Column(name = "emergency_contact_phone")
     private String emergencyContactPhone;
 
+    @Column(name = "emergency_contact_relation")
+    private String emergencyContactRelation;
+
     // --- Employment Details ---
     private String department;
     private String designation;
@@ -50,7 +56,10 @@ public class Employee {
     private LocalDate joiningDate;
 
     @Column(name = "employment_type")
-    private String employmentType; // FULL_TIME, CONTRACT, INTERN
+    private String employmentType; // FULL_TIME, PART_TIME, CONTRACT, INTERN
+
+    @Column(name = "reporting_manager")
+    private String reportingManager;
 
     @Column(name = "state")
     private String state;
@@ -58,6 +67,9 @@ public class Employee {
     // --- Statutory & Bank Details ---
     @Column(name = "pan_number")
     private String panNumber;
+
+    @Column(name = "aadhaar_number")
+    private String aadhaarNumber;
 
     @Column(name = "uan_number")
     private String uanNumber;
@@ -71,6 +83,11 @@ public class Employee {
     @Column(name = "bank_name")
     private String bankName;
 
+    @Column(name = "account_holder_name")
+    private String accountHolderName;
+
+    @JsonProperty("accountNumber")
+    @JsonAlias({"bankAccountNumber", "accountNumber"})
     @Column(name = "bank_account_number")
     private String bankAccountNumber;
 
@@ -116,60 +133,100 @@ public class Employee {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
     public String getEmployeeCode() { return employeeCode; }
     public void setEmployeeCode(String employeeCode) { this.employeeCode = employeeCode; }
+
     public String getFirstName() { return firstName; }
     public void setFirstName(String firstName) { this.firstName = firstName; }
+
     public String getLastName() { return lastName; }
     public void setLastName(String lastName) { this.lastName = lastName; }
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+
     public LocalDate getDateOfBirth() { return dateOfBirth; }
     public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+
     public String getGender() { return gender; }
     public void setGender(String gender) { this.gender = gender; }
+
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
     public String getEmergencyContactName() { return emergencyContactName; }
     public void setEmergencyContactName(String emergencyContactName) { this.emergencyContactName = emergencyContactName; }
+
     public String getEmergencyContactPhone() { return emergencyContactPhone; }
     public void setEmergencyContactPhone(String emergencyContactPhone) { this.emergencyContactPhone = emergencyContactPhone; }
+
+    public String getEmergencyContactRelation() { return emergencyContactRelation; }
+    public void setEmergencyContactRelation(String emergencyContactRelation) { this.emergencyContactRelation = emergencyContactRelation; }
+
     public String getDepartment() { return department; }
     public void setDepartment(String department) { this.department = department; }
+
     public String getDesignation() { return designation; }
     public void setDesignation(String designation) { this.designation = designation; }
+
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
     public LocalDate getJoiningDate() { return joiningDate; }
     public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
+
     public String getEmploymentType() { return employmentType; }
     public void setEmploymentType(String employmentType) { this.employmentType = employmentType; }
+
+    public String getReportingManager() { return reportingManager; }
+    public void setReportingManager(String reportingManager) { this.reportingManager = reportingManager; }
+
     public String getState() { return state; }
     public void setState(String state) { this.state = state; }
+
     public String getPanNumber() { return panNumber; }
     public void setPanNumber(String panNumber) { this.panNumber = panNumber; }
+
+    public String getAadhaarNumber() { return aadhaarNumber; }
+    public void setAadhaarNumber(String aadhaarNumber) { this.aadhaarNumber = aadhaarNumber; }
+
     public String getUanNumber() { return uanNumber; }
     public void setUanNumber(String uanNumber) { this.uanNumber = uanNumber; }
+
     public String getPfNumber() { return pfNumber; }
     public void setPfNumber(String pfNumber) { this.pfNumber = pfNumber; }
+
     public String getEsiNumber() { return esiNumber; }
     public void setEsiNumber(String esiNumber) { this.esiNumber = esiNumber; }
+
     public String getBankName() { return bankName; }
     public void setBankName(String bankName) { this.bankName = bankName; }
+
+    public String getAccountHolderName() { return accountHolderName; }
+    public void setAccountHolderName(String accountHolderName) { this.accountHolderName = accountHolderName; }
+
     public String getBankAccountNumber() { return bankAccountNumber; }
     public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
+
     public String getIfscCode() { return ifscCode; }
     public void setIfscCode(String ifscCode) { this.ifscCode = ifscCode; }
+
     public String getResumeS3Url() { return resumeS3Url; }
     public void setResumeS3Url(String resumeS3Url) { this.resumeS3Url = resumeS3Url; }
+
     public Organization getOrganization() { return organization; }
     public void setOrganization(Organization organization) { this.organization = organization; }
+
     public Shift getShift() { return shift; }
     public void setShift(Shift shift) { this.shift = shift; }
+
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

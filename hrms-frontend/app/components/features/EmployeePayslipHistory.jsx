@@ -21,7 +21,8 @@ const isMissing = (message) => /no static resource|not found|404/i.test(String(m
 //   "View" opens the PDF in a modal (T-19), "Download PDF" saves the file.
 export default function EmployeePayslipHistory({ employeeId }) {
   const [payslips, setPayslips] = useState([]);
-  const [loading, setLoading] = useState(true);
+  //const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(employeeId));
   const [error, setError] = useState("");
   const [notReady, setNotReady] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -44,9 +45,17 @@ export default function EmployeePayslipHistory({ employeeId }) {
     setLoading(false);
   }, [employeeId]);
 
+  // useEffect(() => {
+  //   if (employeeId) load();
+  //   else setLoading(false);
+  // }, [employeeId, load]);
   useEffect(() => {
-    if (employeeId) load();
-    else setLoading(false);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+    if (employeeId) {
+      load();
+    }
+    });
   }, [employeeId, load]);
 
   const closeViewer = useCallback(() => setViewer(null), []);

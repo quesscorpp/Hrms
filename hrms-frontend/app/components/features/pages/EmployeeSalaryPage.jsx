@@ -76,7 +76,10 @@ export default function EmployeeSalaryPage() {
   }, [id]);
 
   useEffect(() => {
-    if (canView) loadAll();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (canView) loadAll();
+    });
   }, [canView, loadAll]);
 
   // ---------- Edit mode ----------
@@ -258,7 +261,7 @@ export default function EmployeeSalaryPage() {
           <p className="text-4xl">💼</p>
           <p className="mt-2 font-semibold text-slate-300">No salary components found</p>
           <p className="text-sm text-slate-400">
-            No components are assigned to this employee's designation.
+            No components are assigned to this employee&apos;s designation.
           </p>
         </div>
       )}

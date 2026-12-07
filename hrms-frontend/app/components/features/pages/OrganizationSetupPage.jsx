@@ -152,6 +152,7 @@ export default function OrganizationSetupPage() {
           <div className="flex items-center gap-4">
             <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-lg border border-dashed border-white/15 bg-[#0f1a2e] text-xs text-slate-400">
               {preview ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img src={preview} alt="Logo preview" className="h-full w-full object-contain"
                   onError={(e) => (e.currentTarget.style.display = "none")} />
               ) : (

@@ -6,7 +6,7 @@ const getToken = () =>
 const sessionExpired = () => {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
-  window.location.href = "/login";
+  window.location.assign(new URL("/login", window.location.origin).href);
   return new Error("Session expired. Please log in again.");
 };
 

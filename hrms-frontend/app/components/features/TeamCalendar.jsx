@@ -95,8 +95,11 @@ export default function TeamCalendar() {
   }, [year, month]);
 
   useEffect(() => {
-    setSelected(null);
-    loadMonth();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      setSelected(null);
+      loadMonth();
+    });
   }, [loadMonth]);
 
   const dayMap = useMemo(

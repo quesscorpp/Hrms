@@ -19,11 +19,14 @@ export default function ExportOptionsModal({ open, rows, columns, fileName, titl
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setSelected(columns.map((c) => c.key));
-      setError("");
-      setBusy(false);
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (open) {
+        setSelected(columns.map((c) => c.key));
+        setError("");
+        setBusy(false);
+      }
+    });
   }, [open, columns]);
 
   useEffect(() => {

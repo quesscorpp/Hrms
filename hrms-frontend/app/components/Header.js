@@ -22,10 +22,6 @@ export default function Header() {
   };
 
   // First letter of the name for the avatar.
-  // T-43: the title follows the role (it used to say "HR Dashboard" for everybody)
-  const title =
-    { EMPLOYEE: "My Workspace", MANAGER: "Manager Workspace", FINANCE_ADMIN: "Finance Dashboard" }[role] ||
-    "HR Dashboard";
 
   const initial = fullName?.charAt(0)?.toUpperCase() || "U";
 

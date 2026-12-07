@@ -31,7 +31,6 @@ export default function EmployeeEditPage() {
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
       const result = await callApi(() => getEmployeeById(id));
       if (result.ok) {
         const d = result.data;

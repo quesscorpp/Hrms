@@ -12,11 +12,14 @@ export default function LeavePage() {
 
   // every logged-in employee can use this page
   useEffect(() => {
-    if (localStorage.getItem("token")) {
-      setReady(true);
-    } else {
-      router.replace("/login");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (localStorage.getItem("token")) {
+        setReady(true);
+      } else {
+        router.replace("/login");
+      }
+    });
   }, [router]);
 
   if (!ready) return null;

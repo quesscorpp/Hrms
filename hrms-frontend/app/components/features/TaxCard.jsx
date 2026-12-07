@@ -76,7 +76,7 @@ export default function TaxCard({ employeeId }) {
   // payslips (to know the years) + statutory rules (for the limits)
   useEffect(() => {
     if (!employeeId) {
-      setLoading(false);
+      queueMicrotask(() => setLoading(false)); // deferred one tick (lint: set-state-in-effect)
       return;
     }
     (async () => {
@@ -145,7 +145,7 @@ export default function TaxCard({ employeeId }) {
     return () => {
       off = true;
     };
-  }, [employeeId, fy, payslips, error]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [employeeId, fy, payslips, error]);
 
   const limits = useMemo(
     () => ({

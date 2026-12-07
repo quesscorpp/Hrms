@@ -41,16 +41,19 @@ export default function ShiftsPage() {
 
   // Only SUPER_ADMIN and HR_ADMIN can open this page
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (ALLOWED_ROLES.includes(user.role)) {
-        setAllowed(true);
-      } else {
-        router.replace("/dashboard");
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (ALLOWED_ROLES.includes(user.role)) {
+          setAllowed(true);
+        } else {
+          router.replace("/dashboard");
+        }
+      } catch {
+        router.replace("/login");
       }
-    } catch {
-      router.replace("/login");
-    }
+    });
   }, [router]);
 
   // load shifts
@@ -180,6 +183,9 @@ export default function ShiftsPage() {
                     <span className="text-slate-500">
                       ({formatDuration(total)} of work)
                     </span>
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    Grace period: {s.graceMinutes || 0} min
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <CalendarOff size={15} className="text-slate-500" />

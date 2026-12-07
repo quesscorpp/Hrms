@@ -10,6 +10,7 @@ import {
   formatDuration,
   formatTime12,
   isOvernight,
+  addMinutesToTime,
 } from "@/services/shiftService";
 
 const inputClass =
@@ -133,6 +134,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
     startTime: shift?.startTime || "09:00",
     endTime: shift?.endTime || "18:00",
     breakMinutes: shift ? String(shift.breakMinutes) : "60",
+    graceMinutes: shift ? String(shift.graceMinutes ?? 0) : "15", // S-39
     weeklyOffDays: shift?.weeklyOffDays || ["SUNDAY"],
   });
   const [error, setError] = useState("");
@@ -160,6 +162,9 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
     const brk = Number(form.breakMinutes);
     if (!Number.isInteger(brk) || brk < 0 || brk > 240)
       return "Break must be a whole number between 0 and 240 minutes.";
+    const grace = Number(form.graceMinutes);
+    if (!Number.isInteger(grace) || grace < 0 || grace > 120)
+      return "Grace period must be a whole number between 0 and 120 minutes.";
     const span = workingMinutes(form.startTime, form.endTime, 0);
     if (brk >= span) return "The break must be shorter than the shift.";
     return "";
@@ -275,6 +280,42 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
               step={5}
               className={inputClass}
             />
+          </div>
+
+          {/* S-39 grace period + visual indicator */}
+          <div>
+            <label className="mb-1.5 block text-xs text-slate-400">
+              Grace period (minutes allowed after start time before &quot;Late&quot;)
+            </label>
+            <input
+              type="number"
+              name="graceMinutes"
+              value={form.graceMinutes}
+              onChange={handleChange}
+              required
+              min={0}
+              max={120}
+              step={5}
+              className={inputClass}
+            />
+            {form.startTime && (
+              <div className="mt-3">
+                <div className="flex h-3 overflow-hidden rounded-full bg-slate-800">
+                  <div className="w-1/4 bg-green-500/70" title="On time" />
+                  <div
+                    className="bg-yellow-400/80"
+                    style={{ width: `${Math.min(50, Math.max(0, Number(form.graceMinutes) || 0) / 2.4)}%` }}
+                    title="Grace period"
+                  />
+                  <div className="flex-1 bg-red-500/60" title="Late" />
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                  <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-500" />On time until {formatTime12(form.startTime)}</span>
+                  <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-yellow-400" />Grace until {formatTime12(addMinutesToTime(form.startTime, form.graceMinutes))}</span>
+                  <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />Late after that</span>
+                </div>
+              </div>
+            )}
           </div>
 
           <div>

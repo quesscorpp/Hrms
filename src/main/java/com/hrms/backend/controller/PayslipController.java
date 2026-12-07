@@ -1,9 +1,14 @@
 package com.hrms.backend.controller;
 
 import com.hrms.backend.service.PayslipService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/payslips")
@@ -28,6 +33,23 @@ public class PayslipController {
             @PathVariable Long id,
             Authentication authentication) {
         return ResponseEntity.ok(payslipService.getPayslipDetail(id, authentication));
+    }
+
+    @GetMapping("/{id}/file")
+    public ResponseEntity<byte[]> downloadPayslipFile(
+            @PathVariable Long id,
+            Authentication authentication) {
+        Map<String, Object> detail = payslipService.getPayslipDetail(id, authentication);
+        String content = payslipService.generatePayslipFile(id, authentication);
+
+        String empPart = String.valueOf(detail.get("employeeId")).replaceAll("[^a-zA-Z0-9_-]", "");
+        String monthPart = String.valueOf(detail.get("month")).replaceAll("[^a-zA-Z0-9_-]", "");
+        String filename = "payslip-" + empPart + "-" + monthPart + ".txt";
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.TEXT_PLAIN)
+                .body(content.getBytes(StandardCharsets.UTF_8));
     }
 
     @GetMapping("/ytd")

@@ -16,11 +16,12 @@ export const countActiveFilters = (f) =>
   (f.status !== "ALL" ? 1 : 0) + (f.department !== "ALL" ? 1 : 0) + (f.minNet !== "" ? 1 : 0) + (f.maxNet !== "" ? 1 : 0);
 
 // rows: the table rows, marks: { [rowId]: "APPROVED" | "REJECTED" }
-export const applyFilters = (rows, f, marks) =>
+// useNet = false (HR roles): the salary range works on Gross Pay, Net Pay is masked (S-25)
+export const applyFilters = (rows, f, marks, useNet = true) =>
   rows.filter((r) => {
     if (f.department !== "ALL" && r.department !== f.department) return false;
-    if (f.minNet !== "" && r.net < Number(f.minNet)) return false;
-    if (f.maxNet !== "" && r.net > Number(f.maxNet)) return false;
+    if (f.minNet !== "" && r[useNet ? "net" : "gross"] < Number(f.minNet)) return false;
+    if (f.maxNet !== "" && r[useNet ? "net" : "gross"] > Number(f.maxNet)) return false;
     const mark = marks[r.id];
     if (f.status === "ADJUSTED" && !r.adjusted) return false;
     if (f.status === "APPROVED" && mark !== "APPROVED") return false;
@@ -29,7 +30,7 @@ export const applyFilters = (rows, f, marks) =>
     return true;
   });
 
-export default function PayrollFilters({ filters, onChange, departments, shown, total }) {
+export default function PayrollFilters({ filters, onChange, departments, shown, total, showNetRange = true }) {
   const active = countActiveFilters(filters);
   const field =
     "rounded-lg border border-white/15 bg-transparent px-3 py-2 text-sm text-slate-100 outline-none focus:ring-2 focus:ring-sky-500";
@@ -55,11 +56,11 @@ export default function PayrollFilters({ filters, onChange, departments, shown, 
         </select>
       </div>
       <div>
-        <label className="mb-1 block text-xs text-slate-400">Net pay from (₹)</label>
+        <label className="mb-1 block text-xs text-slate-400">{showNetRange ? "Net pay from (₹)" : "Gross pay from (₹)"}</label>
         <input type="number" min="0" value={filters.minNet} onChange={(e) => set({ minNet: e.target.value })} className={`${field} w-32`} />
       </div>
       <div>
-        <label className="mb-1 block text-xs text-slate-400">Net pay to (₹)</label>
+        <label className="mb-1 block text-xs text-slate-400">{showNetRange ? "Net pay to (₹)" : "Gross pay to (₹)"}</label>
         <input type="number" min="0" value={filters.maxNet} onChange={(e) => set({ maxNet: e.target.value })} className={`${field} w-32`} />
       </div>
       <button

@@ -18,6 +18,7 @@ import FormulaBuilder from "../components/FormulaBuilder";
 import { evaluateFormula, variableName } from "@/services/formulaLocal";
 import { saveFormulaComponent } from "@/services/formulaService";
 import { DEFAULT_STATUTORY, getStatutoryConfig, getPtSlabs } from "@/services/payrollExtraService";
+import { canSeeNet, MASK } from "@/services/payrollRoleView"; // S-25
 import {
   PAYROLL_ROLES,
   formatMoney,
@@ -45,6 +46,7 @@ const startRows = () => [newRow({ name: "Basic Salary" }), newRow({ name: "HRA",
 export default function SalaryStructurePage() {
   const router = useRouter();
   const [allowed, setAllowed] = useState(false);
+  const [fullView, setFullView] = useState(false); // S-25: Finance / Super Admin see deductions and net pay
 
   const [designation, setDesignation] = useState("");
   const [rows, setRows] = useState(startRows);
@@ -58,13 +60,19 @@ export default function SalaryStructurePage() {
   const [includeStatutory, setIncludeStatutory] = useState(true);
 
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
-      else router.replace("/dashboard");
-    } catch {
-      router.replace("/login");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (PAYROLL_ROLES.includes(user.role)) {
+          setFullView(canSeeNet(user.role));
+          setAllowed(true);
+        }
+        else router.replace("/dashboard");
+      } catch {
+        router.replace("/login");
+      }
+    });
   }, [router]);
 
   // S-22: statutory rules for the estimate (fall back to the standard values when the API is not available)
@@ -338,7 +346,7 @@ rows.forEach((r, i) => {
                   }`}
                 >
                   {r.type === "DEDUCTION" ? "- " : ""}
-                  {formatMoney(amounts[i])}
+                  {r.type === "DEDUCTION" && !fullView ? MASK : formatMoney(amounts[i])}
                 </p>
                 <button
                   type="button"
@@ -375,17 +383,20 @@ rows.forEach((r, i) => {
               <span>Total earnings</span>
               <span className="font-semibold text-green-300">{formatMoney(totals.earnings)}</span>
             </p>
-            <p className="flex justify-between text-slate-300">
-              <span>Total deductions</span>
-              <span className="font-semibold text-red-300">{formatMoney(totals.deductions)}</span>
-            </p>
+            {fullView && (
+              <p className="flex justify-between text-slate-300">
+                <span>Total deductions</span>
+                <span className="font-semibold text-red-300">{formatMoney(totals.deductions)}</span>
+              </p>
+            )}
             <p className="flex justify-between border-t border-white/10 pt-3 text-slate-100">
               <span className="font-medium">Net pay</span>
-              <span className="text-lg font-semibold">{formatMoney(totals.net)}</span>
+              <span className="text-lg font-semibold">{fullView ? formatMoney(totals.net) : MASK}</span>
             </p>
           </div>
 
-          {/* S-22: live Estimated Net Pay */}
+          {/* S-22: live Estimated Net Pay (S-25: Finance / Super Admin only) */}
+          {fullView && (
           <div className="mt-5 rounded-xl border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
             <p className="mb-2 flex items-center justify-between text-xs font-medium uppercase tracking-wide text-sky-300">
               Estimated net pay (live)
@@ -419,6 +430,7 @@ rows.forEach((r, i) => {
             </div>
             <p className="mt-2 text-xs text-slate-500">An estimate only. The real amount is calculated by the payroll run (LOP and arrears are not included).</p>
           </div>
+          )}
 
           <button
             type="submit"

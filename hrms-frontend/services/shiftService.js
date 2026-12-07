@@ -40,6 +40,7 @@ const normalize = (s) => ({
   startTime: toHHMM(s.startTime),
   endTime: toHHMM(s.endTime),
   breakMinutes: Number(s.breakDurationMinutes ?? s.breakMinutes ?? s.breakDuration ?? 0),
+  graceMinutes: Number(s.gracePeriodMinutes ?? s.graceMinutes ?? s.lateGraceMinutes ?? 0), // S-39
   weeklyOffDays: normalizeDays(s.weeklyOffDays ?? s.weeklyOff),
 });
 
@@ -50,6 +51,7 @@ const toPayload = (form) => ({
   startTime: form.startTime, // "HH:mm"
   endTime: form.endTime,
   breakDurationMinutes: Number(form.breakMinutes),
+  gracePeriodMinutes: Number(form.graceMinutes), // S-39 - ask Naresh to add this field
   weeklyOffDays: form.weeklyOffDays, // ["SUNDAY", "SATURDAY"]
 });
 
@@ -69,6 +71,13 @@ export const workingMinutes = (start, end, breakMinutes) => {
   const e = toMinutes(end);
   const span = e > s ? e - s : 24 * 60 - s + e;
   return Math.max(0, span - (Number(breakMinutes) || 0));
+};
+
+// S-39  start time + grace minutes -> "09:15"
+export const addMinutesToTime = (hhmm, mins) => {
+  if (!hhmm) return "";
+  const total = (toMinutes(hhmm) + (Number(mins) || 0)) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
 
 export const formatDuration = (mins) => `${Math.floor(mins / 60)}h ${mins % 60}m`;
