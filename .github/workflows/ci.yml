@@ -47,3 +47,13 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+  # Looks for known vulnerabilities in the code and libraries (pom.xml, package-lock.json).
+  # It only reports for now. To block merges later, change --exit-code 0 to --exit-code 1.
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan for vulnerabilities
+        run: |
+          curl -sSL https://github.com/aquasecurity/trivy/releases/download/v0.58.1/trivy_0.58.1_Linux-64bit.tar.gz | tar -xz trivy
+          ./trivy fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress .
