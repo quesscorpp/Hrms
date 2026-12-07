@@ -1,0 +1,1268 @@
+openapi: 3.0.3
+info:
+  title: HRMS Stage 2 API — Employee Core, Shifts, Attendance, Leave & Documents
+  version: 2.0.0
+  description: >
+    Binding OpenAPI 3.0.3 contract for HRMS Backend Stage 2 endpoints (N-37 to N-44, N-BE2).
+    All protected endpoints require a Bearer JWT from POST /api/v1/auth/login.
+servers:
+  - url: http://localhost:8080
+    description: Local Development Server
+
+tags:
+  - name: Auth
+  - name: Employees
+  - name: Departments
+  - name: Shifts
+  - name: Attendance
+  - name: Leave Policies
+  - name: Leave Workflow
+  - name: Documents
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    BadRequest:
+      description: Validation or business rule error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing, invalid, or expired JWT
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Authenticated user lacks required role or ownership
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Duplicate resource or resource currently in use
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+          example: Validation failed
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          example:
+            employeeCode:
+              - Employee code already exists
+
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: hr.admin@gmail.com
+        password:
+          type: string
+          format: password
+          example: HrAdmin@123
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        role:
+          type: string
+          enum: [SUPER_ADMIN, HR_ADMIN, FINANCE_ADMIN, MANAGER, EMPLOYEE]
+        employeeId:
+          type: integer
+          format: int64
+          nullable: true
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            email:
+              type: string
+              format: email
+            role:
+              type: string
+            fullName:
+              type: string
+            employeeId:
+              type: integer
+              format: int64
+              nullable: true
+
+    Shift:
+      type: object
+      required: [name, startTime, endTime, breakDurationMinutes]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        name:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: General Shift
+        startTime:
+          type: string
+          example: "09:00:00"
+        endTime:
+          type: string
+          example: "18:00:00"
+        breakDurationMinutes:
+          type: integer
+          minimum: 0
+          maximum: 240
+          example: 60
+        gracePeriodMinutes:
+          type: integer
+          minimum: 0
+          maximum: 120
+          default: 15
+          example: 15
+        weeklyOffDays:
+          type: array
+          items:
+            type: string
+            enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+          example: [SATURDAY, SUNDAY]
+
+    Department:
+      type: object
+      required: [name]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        name:
+          type: string
+          example: Engineering
+        code:
+          type: string
+          maxLength: 50
+          nullable: true
+          example: ENG
+        description:
+          type: string
+          maxLength: 500
+          nullable: true
+        defaultShift:
+          $ref: '#/components/schemas/Shift'
+
+    EmployeeRequest:
+      type: object
+      required: [firstName, lastName, email]
+      properties:
+        employeeCode:
+          type: string
+          nullable: true
+          description: Optional on create; server auto-generates EMP001+ from employee_code_seq when omitted.
+          example: EMP126
+        firstName:
+          type: string
+          example: Ravi
+        lastName:
+          type: string
+          example: Kumar
+        email:
+          type: string
+          format: email
+          example: ravi.kumar@company.com
+        phone:
+          type: string
+          pattern: '^[6-9][0-9]{9}$'
+          nullable: true
+          example: "9876543210"
+        dateOfBirth:
+          type: string
+          format: date
+          nullable: true
+          description: Employee must be at least 18 years old.
+          example: "1998-05-15"
+        gender:
+          type: string
+          nullable: true
+          example: MALE
+        address:
+          type: string
+          maxLength: 500
+          nullable: true
+        emergencyContactName:
+          type: string
+          nullable: true
+        emergencyContactPhone:
+          type: string
+          pattern: '^[6-9][0-9]{9}$'
+          nullable: true
+        emergencyContactRelation:
+          type: string
+          nullable: true
+        department:
+          type: string
+          nullable: true
+          example: Engineering
+        designation:
+          type: string
+          nullable: true
+          example: Software Engineer
+        status:
+          type: string
+          default: ACTIVE
+          example: ACTIVE
+        joiningDate:
+          type: string
+          format: date
+          nullable: true
+          example: "2026-12-07"
+        employmentType:
+          type: string
+          enum: [FULL_TIME, PART_TIME, CONTRACT, INTERN]
+          nullable: true
+        reportingManager:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        panNumber:
+          type: string
+          pattern: '^[A-Z]{5}[0-9]{4}[A-Z]$'
+          nullable: true
+          example: ABCDE1234F
+        aadhaarNumber:
+          type: string
+          pattern: '^[0-9]{12}$'
+          nullable: true
+          description: Optional 12-digit national ID number (do not expose in logs).
+        uanNumber:
+          type: string
+          pattern: '^[0-9]{12}$'
+          nullable: true
+        pfNumber:
+          type: string
+          nullable: true
+        esiNumber:
+          type: string
+          nullable: true
+        bankName:
+          type: string
+          nullable: true
+          example: SBI
+        accountHolderName:
+          type: string
+          nullable: true
+          example: Ravi Kumar
+        accountNumber:
+          type: string
+          nullable: true
+          description: Also accepts alias bankAccountNumber on input.
+          example: "123456789012"
+        ifscCode:
+          type: string
+          pattern: '^[A-Z]{4}0[A-Z0-9]{6}$'
+          nullable: true
+          example: SBIN0001234
+
+    EmployeeSelfUpdateRequest:
+      type: object
+      description: Only contact, emergency contact, and bank fields are applied for non-HR self-edit (T-42).
+      properties:
+        phone:
+          type: string
+          pattern: '^[6-9][0-9]{9}$'
+        address:
+          type: string
+          maxLength: 500
+        emergencyContactName:
+          type: string
+        emergencyContactPhone:
+          type: string
+          pattern: '^[6-9][0-9]{9}$'
+        emergencyContactRelation:
+          type: string
+        bankName:
+          type: string
+        accountHolderName:
+          type: string
+        accountNumber:
+          type: string
+        ifscCode:
+          type: string
+          pattern: '^[A-Z]{4}0[A-Z0-9]{6}$'
+
+    EmployeeResponse:
+      allOf:
+        - $ref: '#/components/schemas/EmployeeRequest'
+        - type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            fullName:
+              type: string
+            shift:
+              $ref: '#/components/schemas/Shift'
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    AttendancePunchRequest:
+      type: object
+      required: [employeeId]
+      properties:
+        employeeId:
+          type: integer
+          format: int64
+          example: 11
+
+    TodayAttendanceResponse:
+      type: object
+      properties:
+        checkedIn:
+          type: boolean
+        checkedOut:
+          type: boolean
+        checkInTime:
+          type: string
+          nullable: true
+          example: "09:05:00"
+        checkOutTime:
+          type: string
+          nullable: true
+          example: "18:05:00"
+        status:
+          type: string
+          enum: [NOT_CHECKED_IN, INCOMPLETE, PRESENT, LATE, HALF_DAY, ABSENT, LEAVE, HOLIDAY, WEEKLY_OFF]
+        workingMinutes:
+          type: integer
+          format: int64
+
+    DailyAttendanceResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        employeeId:
+          type: integer
+          format: int64
+        employeeCode:
+          type: string
+        employeeName:
+          type: string
+        departmentName:
+          type: string
+        department:
+          type: string
+        attendanceDate:
+          type: string
+          format: date
+        date:
+          type: string
+          format: date
+        checkInTime:
+          type: string
+          nullable: true
+        checkIn:
+          type: string
+          nullable: true
+        checkOutTime:
+          type: string
+          nullable: true
+        checkOut:
+          type: string
+          nullable: true
+        workingMinutes:
+          type: integer
+          format: int64
+        workingHours:
+          type: string
+          example: 8h 0m
+        status:
+          type: string
+          enum: [INCOMPLETE, PRESENT, LATE, HALF_DAY, ABSENT, LEAVE, HOLIDAY, WEEKLY_OFF]
+        isLate:
+          type: boolean
+        isEarlyExit:
+          type: boolean
+
+    AttendanceAggregationSummary:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        totalActiveEmployees:
+          type: integer
+        present:
+          type: integer
+        late:
+          type: integer
+        halfDay:
+          type: integer
+        incomplete:
+          type: integer
+        absent:
+          type: integer
+        leave:
+          type: integer
+        holiday:
+          type: integer
+        weeklyOff:
+          type: integer
+        skippedNonWorking:
+          type: integer
+
+    LeavePolicy:
+      type: object
+      required: [leaveType, annualQuota]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        leaveType:
+          type: string
+          description: Also accepts alias "name".
+          example: CASUAL
+        code:
+          type: string
+          maxLength: 20
+          example: CL
+        annualQuota:
+          type: integer
+          minimum: 0
+          description: Also accepts aliases "maxDays" and "totalDays".
+          example: 12
+        carryForwardAllowed:
+          type: boolean
+          default: false
+          description: Also accepts alias "carryForward".
+        maxCarryForwardDays:
+          type: integer
+          minimum: 0
+          default: 0
+        requiresAttachment:
+          type: boolean
+          default: false
+        paid:
+          type: boolean
+          default: true
+
+    LeaveBalance:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        employeeId:
+          type: integer
+          format: int64
+        leaveType:
+          type: string
+        year:
+          type: integer
+        totalAllocated:
+          type: number
+          format: double
+        usedLeaves:
+          type: number
+          format: double
+        remainingBalance:
+          type: number
+          format: double
+
+    LeaveRequest:
+      type: object
+      required: [leaveType, startDate, endDate]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        employeeId:
+          type: integer
+          format: int64
+          description: Optional for EMPLOYEE; resolved automatically from JWT email if omitted.
+        leaveType:
+          type: string
+          example: CASUAL
+        startDate:
+          type: string
+          format: date
+        endDate:
+          type: string
+          format: date
+        totalDays:
+          type: number
+          format: double
+          readOnly: true
+        reason:
+          type: string
+          maxLength: 500
+        attachmentUrl:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+          readOnly: true
+        managerComment:
+          type: string
+          nullable: true
+        actionedBy:
+          type: string
+          nullable: true
+
+    DocumentPresignRequest:
+      type: object
+      required: [fileName, contentType, fileSizeBytes]
+      properties:
+        fileName:
+          type: string
+          example: offer-letter.pdf
+        contentType:
+          type: string
+          enum: [application/pdf, image/jpeg, image/jpg]
+        fileSizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 5242879
+          description: Strictly less than 5 MB (5242880 bytes).
+        employeeId:
+          type: integer
+          format: int64
+          nullable: true
+
+    DocumentPresignResponse:
+      type: object
+      properties:
+        uploadUrl:
+          type: string
+        fileUrl:
+          type: string
+        objectKey:
+          type: string
+        storageType:
+          type: string
+          enum: [local, s3]
+        expiresInMinutes:
+          type: integer
+          example: 10
+
+    DocumentRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        ownerType:
+          type: string
+          enum: [EMPLOYEE, CANDIDATE]
+        ownerName:
+          type: string
+        email:
+          type: string
+        docType:
+          type: string
+        fileName:
+          type: string
+        fileType:
+          type: string
+        fileUrl:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, VERIFIED, REJECTED, REUPLOAD_REQUESTED]
+        remarks:
+          type: string
+          nullable: true
+
+paths:
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and return JWT, role, and employeeId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/employees:
+    get:
+      tags: [Employees]
+      summary: List/search employees (HR_ADMIN, FINANCE_ADMIN, MANAGER, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: department
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of employees
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmployeeResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Employees]
+      summary: Create employee (HR_ADMIN, SUPER_ADMIN); auto-generates employeeCode if omitted
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeRequest'
+      responses:
+        '201':
+          description: Employee created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/employees/me:
+    get:
+      tags: [Employees]
+      summary: Get logged-in employee profile
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Own employee profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Employees]
+      summary: Self-edit own contact, emergency contact, and bank fields (T-42)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeSelfUpdateRequest'
+      responses:
+        '200':
+          description: Updated employee profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/employees/{id}:
+    get:
+      tags: [Employees]
+      summary: Get employee by ID (HR/Manager/Finance view any; EMPLOYEE view own only)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Employee record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Employees]
+      summary: Update employee (HR/SUPER_ADMIN full edit; EMPLOYEE self-edit on own ID)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmployeeRequest'
+      responses:
+        '200':
+          description: Updated employee
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmployeeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/employees/{id}/assign-shift:
+    post:
+      tags: [Employees]
+      summary: Assign shift to employee (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shiftId]
+              properties:
+                shiftId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: Shift assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/shifts:
+    get:
+      tags: [Shifts]
+      summary: List all shifts
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Shift list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Shift'
+    post:
+      tags: [Shifts]
+      summary: Create shift (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Shift'
+      responses:
+        '201':
+          description: Shift created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/departments:
+    get:
+      tags: [Departments]
+      summary: List all departments
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Department list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Department'
+    post:
+      tags: [Departments]
+      summary: Create department (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Department'
+      responses:
+        '201':
+          description: Department created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Department'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/departments/{id}/assign-shift:
+    post:
+      tags: [Departments]
+      summary: Assign default shift to department (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shiftId]
+              properties:
+                shiftId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: Shift assigned to department
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/attendance/today/{employeeId}:
+    get:
+      tags: [Attendance]
+      summary: Get today's check-in/out status and workingMinutes
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: employeeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Today's attendance status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayAttendanceResponse'
+
+  /api/v1/attendance/check-in:
+    post:
+      tags: [Attendance]
+      summary: Clock in for today (also caches check-in in Redis for 24h)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendancePunchRequest'
+      responses:
+        '201':
+          description: Checked in successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  checkInTime: { type: string }
+                  status: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/attendance/check-out:
+    post:
+      tags: [Attendance]
+      summary: Clock out for today and compute workingMinutes
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttendancePunchRequest'
+      responses:
+        '200':
+          description: Checked out successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  checkOutTime: { type: string }
+                  workingMinutes: { type: integer, format: int64 }
+                  status: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/attendance/history:
+    get:
+      tags: [Attendance]
+      summary: Get attendance history (EMPLOYEE restricted to own records)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+        - name: department
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Attendance history records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DailyAttendanceResponse'
+
+  /api/v1/attendance/aggregate/{date}:
+    post:
+      tags: [Attendance]
+      summary: Manually trigger daily attendance aggregation (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Aggregation summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceAggregationSummary'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/leave/policies:
+    get:
+      tags: [Leave Policies]
+      summary: List all leave policies
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Leave policies
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeavePolicy'
+    post:
+      tags: [Leave Policies]
+      summary: Create leave policy (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeavePolicy'
+      responses:
+        '201':
+          description: Leave policy created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeavePolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/leave/policies/{id}:
+    put:
+      tags: [Leave Policies]
+      summary: Update leave policy (HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeavePolicy'
+      responses:
+        '200':
+          description: Leave policy updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeavePolicy'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Leave Policies]
+      summary: Delete leave policy (returns 400 if in use by employee balances)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Policy deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/employees/{id}/leave-balances:
+    get:
+      tags: [Leave Workflow]
+      summary: Get or initialize pro-rated current-year leave balances for an employee
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+        - name: joiningDate
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Employee leave balances
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveBalance'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/leaves:
+    get:
+      tags: [Leave Workflow]
+      summary: List leave requests (EMPLOYEE restricted to own requests)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+      responses:
+        '200':
+          description: Leave requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LeaveRequest'
+    post:
+      tags: [Leave Workflow]
+      summary: Apply for leave (excludes active company holidays from totalDays)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaveRequest'
+      responses:
+        '201':
+          description: Leave request submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/leaves/{id}/approve:
+    post:
+      tags: [Leave Workflow]
+      summary: Approve leave and deduct balance (MANAGER, HR_ADMIN, SUPER_ADMIN)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comment: { type: string }
+      responses:
+        '200':
+          description: Leave approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaveRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/documents:
+    post:
+      tags: [Documents]
+      summary: Upload employee/candidate document (PDF/JPG, strictly < 5 MB)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, ownerType, ownerName, email, docType]
+              properties:
+                file: { type: string, format: binary }
+                ownerType: { type: string, enum: [EMPLOYEE, CANDIDATE] }
+                ownerName: { type: string }
+                email: { type: string, format: email }
+                docType: { type: string }
+      responses:
+        '200':
+          description: Uploaded document metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/v1/s3/documents/presigned-url:
+    post:
+      tags: [Documents]
+      summary: Generate pre-signed S3/local upload URL (PDF/JPG, strictly < 5 MB)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentPresignRequest'
+      responses:
+        '200':
+          description: Pre-signed upload details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentPresignResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
