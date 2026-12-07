@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Alert from "../Alert.jsx";
 import StatusBadge from "../StatusBadge.jsx";
+import { useSession } from "../../../../services/features/utils/useSession.js";
 import { getEmployees } from "../../../../services/features/employeeService.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
@@ -14,6 +15,10 @@ const text = (v) => (typeof v === "object" && v !== null ? v.name : v) || "—";
 export default function EmployeeDirectoryPage() {
   const [employees, setEmployees] = useState([]);
   const [query, setQuery] = useState("");
+  const [dept, setDept] = useState(""); // S-37 department filter
+  const [statusFilter, setStatusFilter] = useState(""); // S-37 status filter
+  const { role } = useSession();
+  const canAdd = ["SUPER_ADMIN", "HR_ADMIN"].includes(role);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -53,16 +58,30 @@ export default function EmployeeDirectoryPage() {
     [employees]
   );
 
+  // options of the two dropdowns come from the loaded employees
+  const departments = useMemo(
+    () => [...new Set(rows.map((r) => r.department).filter((d) => d !== "—"))].sort(),
+    [rows]
+  );
+  const statuses = useMemo(
+    () => [...new Set(rows.map((r) => String(r.status).toUpperCase()).filter((s) => s !== "—"))].sort(),
+    [rows]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      [r.code, r.name, r.email, r.department, r.designation, r.status]
+    return rows.filter((r) => {
+      if (dept && r.department !== dept) return false;
+      if (statusFilter && String(r.status).toUpperCase() !== statusFilter) return false;
+      if (!q) return true;
+      return [r.code, r.name, r.email, r.department, r.designation, r.status]
         .join(" ")
         .toLowerCase()
-        .includes(q)
-    );
-  }, [rows, query]);
+        .includes(q);
+    });
+  }, [rows, query, dept, statusFilter]);
+
+  const hasFilter = Boolean(query || dept || statusFilter);
 
   return (
     <div className="rounded-2xl bg-[#111833] p-4 shadow-sm sm:p-6">
@@ -71,13 +90,53 @@ export default function EmployeeDirectoryPage() {
           <h1 className="text-2xl font-bold text-slate-100">Employee Directory</h1>
           <p className="text-sm text-slate-400">View and manage all employees.</p>
         </div>
+        {canAdd && (
+          <Link
+            href="/employees/new"
+            className="rounded-full bg-sky-500 px-5 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-sky-400"
+          >
+            + Add Employee
+          </Link>
+        )}
+      </div>
+
+      {/* S-37 search + Department + Status filters */}
+      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by ID, name, department, status..."
-          className="w-full rounded-lg border border-white/15 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500 sm:w-80"
+          placeholder="Search by ID, name, email..."
+          className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         />
+        <select
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+        >
+          <option value="" className="bg-slate-900">All departments</option>
+          {departments.map((d) => (
+            <option key={d} value={d} className="bg-slate-900">{d}</option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
+        >
+          <option value="" className="bg-slate-900">All statuses</option>
+          {statuses.map((s) => (
+            <option key={s} value={s} className="bg-slate-900">{s}</option>
+          ))}
+        </select>
+        {hasFilter && (
+          <button
+            onClick={() => { setQuery(""); setDept(""); setStatusFilter(""); }}
+            className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm hover:bg-white/10"
+          >
+            Clear filters
+          </button>
+        )}
       </div>
 
       <Alert type="error" message={error} />
@@ -117,8 +176,8 @@ export default function EmployeeDirectoryPage() {
                   <p className="text-4xl">📭</p>
                   <p className="mt-2 font-semibold text-slate-300">No Employees Found</p>
                   <p className="text-sm text-slate-400">
-                    {query
-                      ? "Try a different search word."
+                    {hasFilter
+                      ? "Try a different search word or clear the filters."
                       : error
                       ? "We could not load the list."
                       : "Employees you add will appear here."}

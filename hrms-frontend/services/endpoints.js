@@ -68,6 +68,19 @@ export const ENDPOINTS = {
   evaluateFormula: "/api/v1/payroll/evaluate-formula", // POST (S-21)
   calculateArrears: "/api/v1/payroll/calculate-arrears", // POST
 
+  // S-37..S-44 (ASSUMED URLs - confirm with Naresh / Varma)
+  createEmployee: "/api/v1/employees", // POST
+  departments: "/api/v1/departments", // GET, POST
+  department: (id) => `/api/v1/departments/${id}`, // PUT, DELETE
+  designations: "/api/v1/designations", // GET, POST
+  designation: (id) => `/api/v1/designations/${id}`, // PUT, DELETE
+  leavePolicy: (id) => `/api/v1/leave/policies/${id}`, // PUT, DELETE  (GET + POST use leavePolicies)
+
+  // T-37..T-44 (ASSUMED URLs - confirm with Naresh)
+  employeeProfile: (id) => `/api/v1/employees/${id}`, // GET (own record for EMPLOYEE)
+  myProfile: "/api/v1/employees/me/profile", // PUT - employee edits emergency contact + bank
+  holidays: "/api/v1/holidays", // GET ?year=YYYY
+
   // Dashboard
   //employees: "/api/employees",
    employees: "/api/v1/employees",

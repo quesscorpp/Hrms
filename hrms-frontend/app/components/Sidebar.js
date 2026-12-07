@@ -11,7 +11,11 @@ import {
   CalendarCheck,
   UserCheck,
   FileText,
-  Settings,
+  CalendarClock,
+  UserCircle,
+  Database,
+  ScrollText,
+  PartyPopper,
   LogOut,
   Building2,
   UserPlus,
@@ -29,7 +33,8 @@ import { logoutUser } from "../../services/authService";
 import { getPendingCount } from "../../services/documentService";
 
 export default function Sidebar() {
-  const [isOpen, setIsOpen] = useState(true);
+  // S-43: closed on a phone, open on a computer (decided after the first render)
+  const [isOpen, setIsOpen] = useState(false);
   const [role, setRole] = useState("");
   const [pendingDocs, setPendingDocs] = useState(0);
   const pathname = usePathname();
@@ -39,10 +44,12 @@ export default function Sidebar() {
     queueMicrotask(() => {
       try {
         const user = JSON.parse(localStorage.getItem("user") || "{}");
-        setRole(user.role || "");
+        const r = user.role && typeof user.role === "object" ? user.role.name : user.role;
+        setRole(String(r || ""));
       } catch {
         setRole("");
       }
+      setIsOpen(window.innerWidth >= 768);
     });
   }, []);
 
@@ -59,47 +66,43 @@ export default function Sidebar() {
     return () => window.removeEventListener("documents-changed", load);
   }, [role]);
 
+  // S-43 Role based menu. "roles" = who sees the item.
+  const ALL = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN", "MANAGER", "EMPLOYEE"];
+  const HR = ["SUPER_ADMIN", "HR_ADMIN"];
+  const PAY = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"];
+  const demo = process.env.NEXT_PUBLIC_DEMO_APPROVALS === "true";
+
   const menuItems = [
-    { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-    { name: "Employees", href: "/employees", icon: Users },
-    { name: "Onboarding", href: "/onboarding", icon: ClipboardList },
-    { name: "Team Calendar", href: "/team-calendar", icon: CalendarDays },
-    { name: "Attendance", href: "/attendance", icon: CalendarCheck },
-    { name: "Leave Management", href: "/leave", icon: UserCheck },
-    { name: "Recruitment", href: "/recruitment", icon: Briefcase },
-    { name: "Documents", href: "/documents", icon: FileCheck2 },
-    { name: "Shifts", href: "/shifts", icon: Clock },
-    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck },
-    { name: "Salary Structure", href: "/salary-structure", icon: Wallet },
-    { name: "Payroll", href: "/payroll", icon: Banknote },
-    { name: "Payroll Draft", href: "/payroll/draft", icon: Receipt },
-    { name: "My Payslips", href: "/payslips", icon: FileText },
-    { name: "Reports", href: "/reports", icon: FileText },
-    { name: "Organization", href: "/organization", icon: Building2 },
-    { name: "Add User", href: "/users/new", icon: UserPlus },
-    { name: "Settings", href: "/settings", icon: Settings },
+    { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: PAY },
+    { name: "My Dashboard", href: "/my-dashboard", icon: LayoutDashboard, roles: ["MANAGER", "EMPLOYEE"] },
+    { name: "Employees", href: "/employees", icon: Users, roles: HR },
+    { name: "Onboarding", href: "/onboarding", icon: ClipboardList, roles: HR },
+    { name: "Master Data", href: "/master-data", icon: Database, roles: HR },
+    { name: "Recruitment", href: "/recruitment", icon: Briefcase, roles: HR },
+    { name: "Documents", href: "/documents", icon: FileCheck2, roles: HR },
+    { name: "Attendance", href: "/attendance", icon: CalendarCheck, roles: HR },
+    { name: "Shifts", href: "/shifts", icon: Clock, roles: HR },
+    { name: "Leave Policies", href: "/leave/policies", icon: ScrollText, roles: HR },
+    { name: "Team Calendar", href: "/team-calendar", icon: CalendarDays, roles: [...HR, "MANAGER"] },
+    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", ...(demo ? ["SUPER_ADMIN"] : [])] },
+    { name: "Salary Structure", href: "/salary-structure", icon: Wallet, roles: PAY },
+    { name: "Payroll", href: "/payroll", icon: Banknote, roles: PAY },
+    { name: "Payroll Draft", href: "/payroll/draft", icon: Receipt, roles: PAY },
+    { name: "My Attendance", href: "/my-attendance", icon: CalendarClock, roles: ["MANAGER", "EMPLOYEE"] },
+    { name: "Leave", href: "/leave", icon: UserCheck, roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER", "EMPLOYEE"] },
+    { name: "My Payslips", href: "/payslips", icon: FileText, roles: ALL },
+    { name: "Holidays", href: "/holidays", icon: PartyPopper, roles: ALL },
+    { name: "My Profile", href: "/profile", icon: UserCircle, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN"] },
+    { name: "Organization", href: "/organization", icon: Building2, roles: ["SUPER_ADMIN"] },
+    { name: "Add User", href: "/users/new", icon: UserPlus, roles: ["SUPER_ADMIN"] },
   ];
 
-  // Pages listed here are visible only to these roles.
-  // Pages not listed are visible to everyone.
-  const roleAccess = {
-    "/organization": ["SUPER_ADMIN"],
-    "/users/new": ["SUPER_ADMIN"],
-    "/recruitment": ["SUPER_ADMIN", "HR_ADMIN"],
-    "/documents": ["SUPER_ADMIN", "HR_ADMIN"],
-    "/shifts": ["SUPER_ADMIN", "HR_ADMIN"],
-    "/attendance": ["SUPER_ADMIN", "HR_ADMIN"],
-    "/salary-structure": ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"],
-    "/payroll": ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"],
-    "/payroll/draft": ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"],
-    "/onboarding": ["SUPER_ADMIN", "HR_ADMIN"],
-    // managers only (in demo mode a Super Admin may open it too, for testing)
-    "/manager": ["MANAGER", ...(process.env.NEXT_PUBLIC_DEMO_APPROVALS === "true" ? ["SUPER_ADMIN"] : [])],
-  };
+  const visibleItems = menuItems.filter((item) => item.roles.includes(role));
 
-  const visibleItems = menuItems.filter(
-    (item) => !roleAccess[item.href] || roleAccess[item.href].includes(role)
-  );
+  // on a phone, close the menu after a link is tapped
+  const closeOnMobile = () => {
+    if (window.innerWidth < 768) setIsOpen(false);
+  };
 
   // Highlight only ONE menu item: the longest matching path.
   // (Without this, /payroll/draft would light up both "Payroll" and "Payroll Draft".)
@@ -121,9 +124,19 @@ export default function Sidebar() {
 
   return (
     <>
-      {/* Mobile menu button */}
+      {/* S-43 dark backdrop behind the open menu on a phone: tap it to close */}
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          onClick={() => setIsOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Mobile menu button (hamburger) */}
       <button
         onClick={() => setIsOpen(!isOpen)}
+        aria-label="Open or close the menu"
         className="fixed left-4 top-3 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-sky-500 text-white shadow-lg md:hidden"
       >
         {isOpen ? <X size={20} /> : <Menu size={20} />}
@@ -173,6 +186,7 @@ export default function Sidebar() {
                 <Link
                   key={item.name}
                   href={item.href}
+                  onClick={closeOnMobile}
                   title={!isOpen ? item.name : undefined}
                   className={`relative flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition
                     ${
