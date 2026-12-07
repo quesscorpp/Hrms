@@ -136,6 +136,7 @@ public class AttendanceAggregationService {
         summary.put("leave", leaveMarked);
         summary.put("holiday", holidayMarked);
         summary.put("weeklyOff", weeklyOffMarked);
+        summary.put("skippedNonWorking", leaveMarked + holidayMarked + weeklyOffMarked);
         return summary;
     }
 

@@ -34,6 +34,11 @@ export default function MainLayout({ children }) {
           to   { opacity: 1; transform: translateY(0); }
         }
         .page-fade { animation: pageFade 0.5s ease-out both; }
+        /* T-43 phones: wide tables scroll sideways inside the page instead of breaking the layout */
+        @media (max-width: 767px) {
+          main table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+          main { overflow-x: hidden; }
+        }
       `}</style>
 
       {/* background glow */}

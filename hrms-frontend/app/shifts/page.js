@@ -184,6 +184,9 @@ export default function ShiftsPage() {
                       ({formatDuration(total)} of work)
                     </span>
                   </p>
+                  <p className="text-xs text-slate-400">
+                    Grace period: {s.graceMinutes || 0} min
+                  </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <CalendarOff size={15} className="text-slate-500" />
                     {off.length === 0 ? (

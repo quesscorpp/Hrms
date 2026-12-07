@@ -13,15 +13,20 @@ import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
@@ -65,6 +70,11 @@ class ShiftsAndAttendanceAggregationTest {
 
     @Autowired
     private AttendanceController attendanceController;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void shiftGracePeriodControlsLateCalculation() {
@@ -141,7 +151,20 @@ class ShiftsAndAttendanceAggregationTest {
         a2.setStatus("INCOMPLETE");
         attendanceRepository.save(a2);
 
-        ResponseEntity<?> response = attendanceController.triggerDailyAggregation(monday);
+        ResponseEntity<?> response;
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        "hr.admin@gmail.com",
+                        "N/A",
+                        List.of(new SimpleGrantedAuthority("ROLE_HR_ADMIN"))
+                )
+        );
+        try {
+            response = attendanceController.triggerDailyAggregation(monday);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
         assertEquals(200, response.getStatusCode().value());
         Map<?, ?> body = (Map<?, ?>) response.getBody();
         assertNotNull(body);
@@ -153,11 +176,12 @@ class ShiftsAndAttendanceAggregationTest {
         assertEquals("LATE", attendanceRepository.findByEmployeeIdAndAttendanceDate(empLate.getId(), monday).orElseThrow().getStatus());
         assertEquals("ABSENT", attendanceRepository.findByEmployeeIdAndAttendanceDate(empAbsent.getId(), monday).orElseThrow().getStatus());
 
-        // Sunday is weekly off -> absent employee should NOT be marked ABSENT
+        // Sunday is weekly off -> employee should be marked WEEKLY_OFF, not ABSENT
         LocalDate sunday = LocalDate.of(2026, 12, 6);
         Map<String, Object> sundaySummary = aggregationService.aggregateForDate(sunday);
+        assertTrue(((Number) sundaySummary.get("weeklyOff")).intValue() >= 3);
         assertTrue(((Number) sundaySummary.get("skippedNonWorking")).intValue() >= 3);
-        assertTrue(attendanceRepository.findByEmployeeIdAndAttendanceDate(empAbsent.getId(), sunday).isEmpty());
+        assertEquals("WEEKLY_OFF", attendanceRepository.findByEmployeeIdAndAttendanceDate(empAbsent.getId(), sunday).orElseThrow().getStatus());
     }
 
     @Test

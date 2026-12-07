@@ -132,6 +132,23 @@
 <artifactId>sentry</artifactId>
 <version>7.16.0</version>
 </dependency>
+
+<!-- N-BE1: Testcontainers 2.x for real PostgreSQL + Redis API integration tests -->
+<dependency>
+<groupId>org.springframework.boot</groupId>
+<artifactId>spring-boot-testcontainers</artifactId>
+<scope>test</scope>
+</dependency>
+<dependency>
+<groupId>org.testcontainers</groupId>
+<artifactId>testcontainers-junit-jupiter</artifactId>
+<scope>test</scope>
+</dependency>
+<dependency>
+<groupId>org.testcontainers</groupId>
+<artifactId>testcontainers-postgresql</artifactId>
+<scope>test</scope>
+</dependency>
 </dependencies>
 
 	<build>

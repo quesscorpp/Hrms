@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { readSession } from "@/services/features/utils/useSession";
 import MainLayout from "../components/MainLayout";
 import AttendanceWidget from "../components/AttendanceWidget";
 import { Users, Briefcase, UserPlus, FileCheck2 } from "lucide-react";
@@ -18,9 +20,17 @@ const STAGES = [
 const up = (value) => String(value || "").toUpperCase();
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // T-37: employees and managers have their own dashboard
+  useEffect(() => {
+    queueMicrotask(() => {
+      if (["EMPLOYEE", "MANAGER"].includes(readSession().role)) router.replace("/my-dashboard");
+    });
+  }, [router]);
 
   useEffect(() => {
     getDashboardData()
