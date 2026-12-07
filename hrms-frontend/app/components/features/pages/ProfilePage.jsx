@@ -22,15 +22,16 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!ready) return;
-    if (!employeeId) { setLoading(false); return; }
-    (async () => {
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(async () => {
+      if (!employeeId) { setLoading(false); return; }
       const r = await callApi(() => getEmployeeById(employeeId));
       if (r.ok) {
         setEmp(r.data);
         setForm(Object.fromEntries(EDITABLE.map((k) => [k, r.data[k] || ""])));
       } else setAlert({ type: "error", message: getErrorMessage(r) });
       setLoading(false);
-    })();
+    });
   }, [ready, employeeId]);
 
   const change = (e) => setForm({ ...form, [e.target.name]: e.target.value });
