@@ -22,13 +22,14 @@ export default function Header() {
   };
 
   // First letter of the name for the avatar.
+
   const initial = fullName?.charAt(0)?.toUpperCase() || "U";
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 backdrop-blur md:px-8">
       <div className="ml-12 md:ml-0">
         <p className="text-xs text-slate-500">Welcome back</p>
-        <h2 className="text-base font-medium text-slate-100">HR Dashboard</h2>
+        <h2 className="text-base font-medium text-slate-100">{title}</h2>
       </div>
 
       <div className="flex items-center gap-4">
