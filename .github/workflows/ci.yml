@@ -31,7 +31,7 @@ jobs:
             ./gitleaks detect --source . --redact --verbose
           fi
 
-  # Checks the frontend code style. (Tests and the production build run in build.yml.)
+ # Checks the frontend code style and types. (Tests and the production build run in build.yml.)
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -41,8 +41,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: hrms-frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run typecheck
