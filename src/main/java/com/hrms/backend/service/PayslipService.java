@@ -100,6 +100,51 @@ public class PayslipService {
         return detail;
     }
 
+    public String generatePayslipFile(Long payslipId, Authentication auth) {
+        Map<String, Object> detail = getPayslipDetail(payslipId, auth);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("========================================\n");
+        sb.append("               PAYSLIP STATEMENT        \n");
+        sb.append("========================================\n");
+        sb.append("Payslip ID   : ").append(detail.get("id")).append("\n");
+        sb.append("Month        : ").append(detail.get("month")).append("\n");
+        sb.append("Employee ID  : ").append(detail.get("employeeId")).append("\n");
+        sb.append("Employee Name: ").append(detail.get("employeeName")).append("\n");
+        sb.append("----------------------------------------\n");
+        sb.append("EARNINGS\n");
+
+        @SuppressWarnings("unchecked")
+        List<SalaryLineItem> earnings = (List<SalaryLineItem>) detail.get("earnings");
+        if (earnings == null || earnings.isEmpty()) {
+            sb.append("  (None)\n");
+        } else {
+            for (SalaryLineItem item : earnings) {
+                sb.append(String.format("  %-24s %10.2f%n", item.name(), safeDouble(item.amount())));
+            }
+        }
+
+        sb.append("----------------------------------------\n");
+        sb.append("DEDUCTIONS\n");
+
+        @SuppressWarnings("unchecked")
+        List<SalaryLineItem> deductions = (List<SalaryLineItem>) detail.get("deductions");
+        if (deductions == null || deductions.isEmpty()) {
+            sb.append("  (None)\n");
+        } else {
+            for (SalaryLineItem item : deductions) {
+                sb.append(String.format("  %-24s %10.2f%n", item.name(), safeDouble(item.amount())));
+            }
+        }
+
+        sb.append("----------------------------------------\n");
+        sb.append(String.format("Gross Salary     : %10.2f%n", safeDouble((Double) detail.get("grossSalary"))));
+        sb.append(String.format("Total Deductions : %10.2f%n", safeDouble((Double) detail.get("totalDeductions"))));
+        sb.append(String.format("Net Salary       : %10.2f%n", safeDouble((Double) detail.get("netSalary"))));
+        sb.append("========================================\n");
+        return sb.toString();
+    }
+
     public Map<String, Object> getYtdSummary(Long requestedEmployeeId, String financialYear, Authentication auth) {
         Long targetEmployeeId = resolveAuthorizedEmployeeId(requestedEmployeeId, auth);
 

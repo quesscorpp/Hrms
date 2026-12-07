@@ -1,20 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import { logoutUser } from "../../services/authService";
+import { useSession } from "../../services/features/utils/useSession.js";
 import ThemeToggle from "./ThemeToggle";
 import RoleBadge from "./RoleBadge";
 
 export default function Header() {
-  const [user, setUser] = useState(null);
-
-  useEffect(() => {
-    const storedUser = localStorage.getItem("user");
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
-    }
-  }, []);
+  const { fullName, role } = useSession();
 
   const handleLogout = async () => {
     try {
@@ -25,11 +18,11 @@ export default function Header() {
 
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    window.location.href = "/login";
+    window.location.assign(new URL("/login", window.location.origin).href);
   };
 
-  // first letter of the name for the avatar
-  const initial = user?.fullName?.charAt(0)?.toUpperCase() || "U";
+  // First letter of the name for the avatar.
+  const initial = fullName?.charAt(0)?.toUpperCase() || "U";
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 backdrop-blur md:px-8">
@@ -48,15 +41,16 @@ export default function Header() {
 
           <div className="hidden sm:block">
             <p className="text-sm font-medium text-slate-100">
-              {user?.fullName || "User"}
+              {fullName || "User"}
             </p>
-            <RoleBadge role={user?.role} />
+            <RoleBadge role={role} />
           </div>
         </div>
 
         <ThemeToggle />
 
         <button
+          type="button"
           onClick={handleLogout}
           className="flex items-center gap-2 rounded-full bg-slate-700/40 px-4 py-2 text-sm font-medium transition hover:bg-red-500/20 hover:text-red-300"
         >

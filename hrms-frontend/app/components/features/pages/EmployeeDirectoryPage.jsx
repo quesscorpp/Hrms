@@ -33,7 +33,10 @@ export default function EmployeeDirectoryPage() {
   }, []);
 
   useEffect(() => {
-    loadEmployees();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      loadEmployees();
+    });
   }, [loadEmployees]);
 
   const rows = useMemo(

@@ -19,12 +19,15 @@ export default function FormulaBuilder({ open, title, variables, initial = "", o
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      const t = tokenize(initial);
-      setTokens(t.ok ? t.tokens : []);
-      setNumber("");
-      setServer(null);
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (open) {
+        const t = tokenize(initial);
+        setTokens(t.ok ? t.tokens : []);
+        setNumber("");
+        setServer(null);
+      }
+    });
   }, [open, initial]);
 
   useEffect(() => {

@@ -5,9 +5,17 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 @Entity
-@Table(name = "attendance", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"employee_id", "attendance_date"})
-})
+@Table(
+    name = "attendance",
+    uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"employee_id", "attendance_date"})
+    },
+    indexes = {
+        @Index(name = "idx_attendance_employee_id", columnList = "employee_id"),
+        @Index(name = "idx_attendance_date", columnList = "attendance_date"),
+        @Index(name = "idx_attendance_employee_date", columnList = "employee_id, attendance_date")
+    }
+)
 public class Attendance {
 
     @Id
@@ -45,7 +53,6 @@ public class Attendance {
 
     public Attendance() {}
 
-    // Getters and Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Employee getEmployee() { return employee; }

@@ -14,8 +14,11 @@ export default function MainLayout({ children }) {
   // No token = not logged in -> go to login (protects every page inside MainLayout,
   // including Tintu's pages; replaces Tintu's old Vite ProtectedRoute)
   useEffect(() => {
-    if (!localStorage.getItem("token")) router.replace("/login");
-    else setAllowed(true);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (!localStorage.getItem("token")) router.replace("/login");
+      else setAllowed(true);
+    });
   }, [router]);
 
   if (!allowed) return null;

@@ -42,7 +42,6 @@ export default function CandidateProfilePage() {
 
   useEffect(() => {
     (async () => {
-      setLoading(true);
       const result = await callApi(() => getCandidateById(id));
       if (result.ok) setCandidate(result.data);
       else if (result.status === 404) setLoadError("Candidate not found.");

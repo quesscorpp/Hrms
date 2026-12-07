@@ -35,12 +35,15 @@ export default function Sidebar() {
   const pathname = usePathname();
 
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      setRole(user.role || "");
-    } catch {
-      setRole("");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        setRole(user.role || "");
+      } catch {
+        setRole("");
+      }
+    });
   }, []);
 
   // red number on "Documents" = how many documents wait for review.
@@ -113,7 +116,7 @@ export default function Sidebar() {
 
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    window.location.href = "/login";
+    window.location.assign(new URL("/login", window.location.origin).href);
   };
 
   return (

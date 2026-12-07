@@ -1,9 +1,13 @@
 package com.hrms.backend.controller;
 
 import com.hrms.backend.entity.AuditLog;
+import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.Holiday;
 import com.hrms.backend.entity.LeaveBalance;
 import com.hrms.backend.entity.LeaveRequest;
 import com.hrms.backend.repository.AuditLogRepository;
+import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.HolidayRepository;
 import com.hrms.backend.repository.LeaveBalanceRepository;
 import com.hrms.backend.repository.LeaveRequestRepository;
 import com.hrms.backend.repository.UserRepository;
@@ -13,9 +17,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.temporal.ChronoUnit;
+import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/leaves")
@@ -26,21 +34,26 @@ public class LeaveWorkflowController {
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
+    private final EmployeeRepository employeeRepository;
+    private final HolidayRepository holidayRepository;
     private final EmailNotificationService emailService;
 
     public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
                                    LeaveBalanceRepository leaveBalanceRepository,
                                    AuditLogRepository auditLogRepository,
                                    UserRepository userRepository,
+                                   EmployeeRepository employeeRepository,
+                                   HolidayRepository holidayRepository,
                                    EmailNotificationService emailService) {
         this.leaveRequestRepository = leaveRequestRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
         this.auditLogRepository = auditLogRepository;
         this.userRepository = userRepository;
+        this.employeeRepository = employeeRepository;
+        this.holidayRepository = holidayRepository;
         this.emailService = emailService;
     }
 
-    // RBAC Check: Only MANAGER, HR_ADMIN, or SUPER_ADMIN can approve/reject
     private boolean canApproveOrReject(Authentication auth) {
         if (auth == null) return false;
         return userRepository.findByEmail(auth.getName())
@@ -51,19 +64,30 @@ public class LeaveWorkflowController {
                 )).orElse(false);
     }
 
-    // Task S-10: Employee submits a Leave Request
     @PostMapping
-    public ResponseEntity<?> applyForLeave(@RequestBody LeaveRequest req) {
-        if (req.getEmployeeId() == null || req.getLeaveType() == null || req.getStartDate() == null || req.getEndDate() == null) {
-            return ResponseEntity.badRequest().body(Map.of("message", "employeeId, leaveType, startDate, and endDate are required"));
-        }
-        if (req.getEndDate().isBefore(req.getStartDate())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "End date cannot be earlier than start date"));
+    public ResponseEntity<?> applyForLeave(@RequestBody LeaveRequest req, Authentication auth) {
+        if (req.getEmployeeId() == null && auth != null) {
+            employeeRepository.findFirstByEmailIgnoreCase(auth.getName())
+                    .ifPresent(emp -> req.setEmployeeId(emp.getId()));
         }
 
-        double days = ChronoUnit.DAYS.between(req.getStartDate(), req.getEndDate()) + 1.0;
+        if (req.getEmployeeId() == null || req.getLeaveType() == null || req.getStartDate() == null || req.getEndDate() == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "employeeId, leaveType, startDate, and endDate are required", "errors", Map.of()));
+        }
+        if (req.getEndDate().isBefore(req.getStartDate())) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "End date cannot be earlier than start date", "errors", Map.of()));
+        }
+
+        double days = countNonHolidayDays(req.getEmployeeId(), req.getStartDate(), req.getEndDate());
+        if (days <= 0) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Selected leave dates fall entirely on company holidays", "errors", Map.of()));
+        }
+
         req.setTotalDays(days);
-        req.setLeaveType(req.getLeaveType().trim().toUpperCase());
+        req.setLeaveType(req.getLeaveType().trim().toUpperCase(Locale.ROOT));
         req.setStatus("PENDING");
 
         LeaveRequest saved = leaveRequestRepository.save(req);
@@ -71,29 +95,45 @@ public class LeaveWorkflowController {
     }
 
     @GetMapping
-    public ResponseEntity<List<LeaveRequest>> getAllLeaves(@RequestParam(required = false) String status) {
-        if (status != null && !status.isEmpty()) {
-            return ResponseEntity.ok(leaveRequestRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase()));
+    public ResponseEntity<List<LeaveRequest>> getAllLeaves(
+            @RequestParam(required = false) String status,
+            Authentication auth) {
+
+        List<LeaveRequest> results = (status != null && !status.isEmpty())
+                ? leaveRequestRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase(Locale.ROOT))
+                : leaveRequestRepository.findAll();
+
+        if (auth != null && !canApproveOrReject(auth)) {
+            Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+            if (self.isEmpty()) {
+                return ResponseEntity.ok(List.of());
+            }
+            Long selfId = self.get().getId();
+            results = results.stream()
+                    .filter(lr -> selfId.equals(lr.getEmployeeId()))
+                    .toList();
         }
-        return ResponseEntity.ok(leaveRequestRepository.findAll());
+
+        return ResponseEntity.ok(results);
     }
 
-    // Task N-11 AC 1: POST /api/v1/leaves/{id}/approve updates status to "APPROVED" and deducts balance
     @PostMapping("/{id}/approve")
     public ResponseEntity<?> approveLeave(@PathVariable Long id,
                                           @RequestBody(required = false) Map<String, String> body,
                                           Authentication auth) {
         if (!canApproveOrReject(auth)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("message", "Only Managers, HR Admin, or Super Admin can approve leaves"));
+                    .body(Map.of("message", "Only Managers, HR Admin, or Super Admin can approve leaves", "errors", Map.of()));
         }
 
         LeaveRequest leave = leaveRequestRepository.findById(id).orElse(null);
         if (leave == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Leave request not found"));
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Leave request not found", "errors", Map.of()));
         }
         if ("APPROVED".equals(leave.getStatus())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Leave request is already approved"));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Leave request is already approved", "errors", Map.of()));
         }
 
         int year = leave.getStartDate().getYear();
@@ -104,7 +144,7 @@ public class LeaveWorkflowController {
 
             if (balance == null || balance.getRemainingBalance() < leave.getTotalDays()) {
                 return ResponseEntity.badRequest()
-                        .body(Map.of("message", "Insufficient leave balance for " + leave.getLeaveType()));
+                        .body(Map.of("message", "Insufficient leave balance for " + leave.getLeaveType(), "errors", Map.of()));
             }
 
             balance.setUsedLeaves(balance.getUsedLeaves() + leave.getTotalDays());
@@ -133,25 +173,25 @@ public class LeaveWorkflowController {
         return ResponseEntity.ok(updated);
     }
 
-    // Task N-11 AC 2: POST /api/v1/leaves/{id}/reject updates status to "REJECTED" and restores balance
     @PostMapping("/{id}/reject")
     public ResponseEntity<?> rejectLeave(@PathVariable Long id,
                                          @RequestBody(required = false) Map<String, String> body,
                                          Authentication auth) {
         if (!canApproveOrReject(auth)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("message", "Only Managers, HR Admin, or Super Admin can reject leaves"));
+                    .body(Map.of("message", "Only Managers, HR Admin, or Super Admin can reject leaves", "errors", Map.of()));
         }
 
         LeaveRequest leave = leaveRequestRepository.findById(id).orElse(null);
         if (leave == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Leave request not found"));
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Leave request not found", "errors", Map.of()));
         }
         if ("REJECTED".equals(leave.getStatus())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Leave request is already rejected"));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Leave request is already rejected", "errors", Map.of()));
         }
 
-        // Restore balance if it was previously approved/deducted
         if ("APPROVED".equals(leave.getStatus()) && !"UNPAID".equalsIgnoreCase(leave.getLeaveType())) {
             int year = leave.getStartDate().getYear();
             leaveBalanceRepository
@@ -182,5 +222,29 @@ public class LeaveWorkflowController {
         );
 
         return ResponseEntity.ok(updated);
+    }
+
+    private double countNonHolidayDays(Long employeeId, LocalDate startDate, LocalDate endDate) {
+        Set<LocalDate> holidayDates = new HashSet<>();
+        employeeRepository.findById(employeeId).ifPresent(emp -> {
+            if (emp.getOrganization() != null && emp.getOrganization().getId() != null) {
+                List<Holiday> holidays = holidayRepository
+                        .findByOrganization_IdAndHolidayDateBetweenAndActiveTrue(
+                                emp.getOrganization().getId(), startDate, endDate);
+                for (Holiday h : holidays) {
+                    if (h.getHolidayDate() != null) {
+                        holidayDates.add(h.getHolidayDate());
+                    }
+                }
+            }
+        });
+
+        double count = 0.0;
+        for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+            if (!holidayDates.contains(d)) {
+                count += 1.0;
+            }
+        }
+        return count;
     }
 }

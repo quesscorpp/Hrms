@@ -25,6 +25,7 @@ import { formatMoney } from "../../../../services/features/utils/salaryHelpers.j
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 import { useSession } from "../../../../services/features/utils/useSession.js";
+import { canSeeNet, MASK } from "../../../../services/payrollRoleView.js";
 import { exportPayrollExcel } from "../../../../services/features/utils/exportPayrollExcel.js";
 import { getBatch, isLockedStatus } from "../../../../services/features/payrollBatchService.js";
 
@@ -33,6 +34,7 @@ export default function PayrollDraftPage() {
   const toast = useToast();
   const canView = DRAFT_VIEW_ROLES.includes(role);
   const canEdit = ADJUST_ROLES.includes(role);
+  const fullView = canSeeNet(role); // S-25: Finance Admin / Super Admin see deductions and net pay, HR sees gross only
 
   const [month, setMonth] = useState(currentMonth());
   const [draft, setDraft] = useState(null);
@@ -70,10 +72,13 @@ export default function PayrollDraftPage() {
   );
 
   useEffect(() => {
-    if (canView) {
-      setAlert({ type: "", message: "" });
-      loadDraft();
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (canView) {
+        setAlert({ type: "", message: "" });
+        loadDraft();
+      }
+    });
   }, [canView, loadDraft]);
 
   // N-19: when the month's batch is LOCKED the backend refuses every change (403),
@@ -130,17 +135,20 @@ export default function PayrollDraftPage() {
     const bySearch = q
       ? rows.filter((r) => [r.code, r.name, r.department].join(" ").toLowerCase().includes(q))
       : rows;
-    return applyFilters(bySearch, filters, marks); // T-27: status + department + salary range together
-  }, [rows, query, filters, marks]);
+    return applyFilters(bySearch, filters, marks, fullView); // T-27: status + department + salary range together
+  }, [rows, query, filters, marks, fullView]);
 
   // T-23: review marks are kept per month in this browser
   useEffect(() => {
-    setSelectedIds(new Set());
-    try {
-      setMarks(JSON.parse(sessionStorage.getItem(`draft-marks-${month}`) || "{}"));
-    } catch {
-      setMarks({});
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      setSelectedIds(new Set());
+      try {
+        setMarks(JSON.parse(sessionStorage.getItem(`draft-marks-${month}`) || "{}"));
+      } catch {
+        setMarks({});
+      }
+    });
   }, [month]);
 
   const saveMarks = (next) => {
@@ -231,7 +239,7 @@ export default function PayrollDraftPage() {
   const handleExport = async () => {
     setAlert({ type: "", message: "" });
     try {
-      await exportPayrollExcel(filtered, month);
+      await exportPayrollExcel(filtered, month, { includeNet: fullView });
     } catch {
       setAlert({ type: "error", message: "Could not create the Excel file. Please try again." });
     }
@@ -338,13 +346,13 @@ export default function PayrollDraftPage() {
         <div>
           <p className="text-xs uppercase text-slate-400">Total Deductions</p>
           <p className="mt-1 text-lg font-semibold text-slate-100">
-            {formatMoney(totals.deductions, currency)}
+            {fullView ? formatMoney(totals.deductions, currency) : MASK}
           </p>
         </div>
         <div>
           <p className="text-xs uppercase text-slate-400">Total Net Pay</p>
           <p className="mt-1 text-lg font-bold text-sky-300">
-            {formatMoney(totals.net, currency)}
+            {fullView ? formatMoney(totals.net, currency) : MASK}
           </p>
         </div>
       </div>
@@ -355,6 +363,7 @@ export default function PayrollDraftPage() {
         departments={departments}
         shown={filtered.length}
         total={rows.length}
+        showNetRange={fullView}
       />
 
       {canEdit && !locked && (
@@ -381,7 +390,8 @@ export default function PayrollDraftPage() {
         locked={locked}
         loading={loading}
         resetKey={`${month}|${query}|${JSON.stringify(filters)}`}
-        showHistory={AUDIT_LOG_ENABLED}
+        showHistory={AUDIT_LOG_ENABLED && fullView}
+        maskMoney={!fullView}
         month={month}
         onAdjust={handleAdjust}
         onApplyCalc={handleApplyCalc}

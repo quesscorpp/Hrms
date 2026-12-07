@@ -4,15 +4,16 @@ import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.service.EmployeeService;
 import com.hrms.backend.service.ShiftService;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/employees")
@@ -50,16 +51,16 @@ public class EmployeeController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @PutMapping("/me/profile")
+    @PutMapping({"/me", "/me/profile"})
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> updateOwnProfile(
             @RequestBody Employee updates,
             Authentication authentication) {
-        try {
-            return ResponseEntity.ok(employeeService.updateSelfProfile(authentication.getName(), updates));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+        if (employeeService.getEmployeeByEmail(authentication.getName()).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Employee profile not found", "errors", Map.of()));
         }
+        return ResponseEntity.ok(employeeService.updateSelfProfile(authentication.getName(), updates));
     }
 
     @GetMapping("/{id}")
@@ -67,7 +68,8 @@ public class EmployeeController {
     public ResponseEntity<?> getEmployee(@PathVariable Long id, Authentication authentication) {
         Optional<Employee> found = employeeService.getEmployeeById(id);
         if (found.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Employee not found", "errors", Map.of()));
         }
         Employee employee = found.get();
 
@@ -75,20 +77,34 @@ public class EmployeeController {
             String loggedInEmail = authentication.getName();
             if (employee.getEmail() == null || !employee.getEmail().equalsIgnoreCase(loggedInEmail)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("error", "Employees can only view their own profile"));
+                        .body(Map.of("message", "Employees can only view their own profile", "errors", Map.of()));
             }
         }
         return ResponseEntity.ok(employee);
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<?> updateEmployee(@PathVariable Long id, @RequestBody Employee request) {
-        try {
-            return ResponseEntity.ok(employeeService.updateEmployee(id, request));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.notFound().build();
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> updateEmployee(
+            @PathVariable Long id,
+            @RequestBody Employee request,
+            Authentication authentication) {
+        Optional<Employee> found = employeeService.getEmployeeById(id);
+        if (found.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Employee not found", "errors", Map.of()));
         }
+
+        if (isAdminEditor(authentication)) {
+            return ResponseEntity.ok(employeeService.updateEmployee(id, request));
+        }
+
+        Employee target = found.get();
+        if (target.getEmail() == null || !target.getEmail().equalsIgnoreCase(authentication.getName())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Employees can only edit their own profile", "errors", Map.of()));
+        }
+        return ResponseEntity.ok(employeeService.updateSelfProfile(authentication.getName(), request));
     }
 
     @GetMapping("/{id}/audit-logs")
@@ -102,14 +118,23 @@ public class EmployeeController {
     public ResponseEntity<?> assignShift(@PathVariable Long id, @RequestBody Map<String, Long> payload) {
         Long shiftId = payload.get("shiftId");
         if (shiftId == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "shiftId is required in the body"));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "shiftId is required in the body", "errors", Map.of()));
         }
         try {
             shiftService.assignShiftToEmployee(id, shiftId);
             return ResponseEntity.ok(Map.of("message", "Shift assigned successfully"));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", e.getMessage(), "errors", Map.of()));
         }
+    }
+
+    private boolean isAdminEditor(Authentication authentication) {
+        if (authentication == null) return false;
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> role.equals("ROLE_HR_ADMIN") || role.equals("ROLE_SUPER_ADMIN"));
     }
 
     private boolean isPrivilegedViewer(Authentication authentication) {

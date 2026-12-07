@@ -280,16 +280,19 @@ export default function DocumentVerificationPage() {
 
   // Only SUPER_ADMIN and HR_ADMIN can open this page
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (ALLOWED_ROLES.includes(user.role)) {
-        setAllowed(true);
-      } else {
-        router.replace("/dashboard");
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (ALLOWED_ROLES.includes(user.role)) {
+          setAllowed(true);
+        } else {
+          router.replace("/dashboard");
+        }
+      } catch {
+        router.replace("/login");
       }
-    } catch {
-      router.replace("/login");
-    }
+    });
   }, [router]);
 
   // Load documents

@@ -52,7 +52,7 @@ export default function TeamCalendar() {
         })
         .catch((err) => active && setError(err.message || "Could not load the team calendar"));
 
-    setLoading(true);
+   // setLoading(true);
     load().finally(() => active && setLoading(false));
 
     const reload = () => load(); // silent reload after an approval
@@ -76,11 +76,21 @@ export default function TeamCalendar() {
   const leaveToday = todayEntries.filter((e) => calendarGroup(e.status) === "LEAVE");
   const absentToday = todayEntries.filter((e) => calendarGroup(e.status) === "ABSENT");
 
-  const moveMonth = (delta) => setMonth(new Date(year, monthIndex + delta, 1));
-  const goToday = () => {
-    const t = new Date();
-    setMonth(new Date(t.getFullYear(), t.getMonth(), 1));
-  };
+  // const moveMonth = (delta) => setMonth(new Date(year, monthIndex + delta, 1));
+  // const goToday = () => {
+  //   const t = new Date();
+  //   setMonth(new Date(t.getFullYear(), t.getMonth(), 1));
+  // };
+  const moveMonth = (delta) => {
+  setLoading(true);
+  setMonth(new Date(year, monthIndex + delta, 1));
+};
+
+const goToday = () => {
+  const t = new Date();
+  setLoading(true);
+  setMonth(new Date(t.getFullYear(), t.getMonth(), 1));
+};
 
   const cells = [];
   for (let i = 0; i < leading; i++) cells.push(null);

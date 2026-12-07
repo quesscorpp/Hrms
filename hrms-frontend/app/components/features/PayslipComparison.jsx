@@ -55,7 +55,7 @@ export default function PayslipComparison({ employeeId }) {
 
   useEffect(() => {
     if (!employeeId) {
-      setLoading(false);
+      queueMicrotask(() => setLoading(false)); // deferred one tick (lint: set-state-in-effect)
       return;
     }
     (async () => {
@@ -82,7 +82,7 @@ export default function PayslipComparison({ employeeId }) {
   // salary lines of both payslips
   useEffect(() => {
     if (!cur || !prev) {
-      setLines(null);
+      queueMicrotask(() => setLines(null)); // deferred one tick (lint: set-state-in-effect)
       return;
     }
     let off = false;

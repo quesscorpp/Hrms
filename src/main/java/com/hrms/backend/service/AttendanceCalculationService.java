@@ -14,9 +14,6 @@ public class AttendanceCalculationService {
     public static final int GRACE_PERIOD_MINUTES = 15;
     public static final int HALF_DAY_THRESHOLD_MINUTES = 240; // 4 Hours
 
-    /**
-     * Computes working hours, late arrivals, early exits, and attendance status.
-     */
     public void calculateAttendanceMetrics(Attendance attendance, Shift shift) {
         if (shift == null) {
             attendance.setStatus("PRESENT");
@@ -28,8 +25,11 @@ public class AttendanceCalculationService {
         LocalTime shiftStart = shift.getStartTime();
         LocalTime shiftEnd = shift.getEndTime();
 
-        // 1. Late Arrival Calculation (Shift Start + Grace Period)
-        LocalTime graceDeadline = shiftStart.plusMinutes(GRACE_PERIOD_MINUTES);
+        // 1. Late Arrival Calculation (Shift Start + Shift Grace Period)
+        int graceMinutes = (shift.getGracePeriodMinutes() != null)
+                ? shift.getGracePeriodMinutes()
+                : GRACE_PERIOD_MINUTES;
+        LocalTime graceDeadline = shiftStart.plusMinutes(graceMinutes);
         boolean isLate = checkIn != null && checkIn.isAfter(graceDeadline);
         attendance.setIsLate(isLate);
 
@@ -47,9 +47,8 @@ public class AttendanceCalculationService {
         if (!isNightShift) {
             isEarlyExit = checkOut.isBefore(shiftEnd);
         } else {
-            // Night shift check (e.g., 22:00 to 06:00)
             if (checkOut.isAfter(shiftStart)) {
-                isEarlyExit = true; // Exited before midnight
+                isEarlyExit = true;
             } else {
                 isEarlyExit = checkOut.isBefore(shiftEnd);
             }
@@ -59,7 +58,7 @@ public class AttendanceCalculationService {
         // 4. Total Working Hours Calculation (Excluding Break)
         long totalMinutes = Duration.between(checkIn, checkOut).toMinutes();
         if (totalMinutes < 0) {
-            totalMinutes += 24 * 60; // Overnight span
+            totalMinutes += 24 * 60;
         }
 
         int breakMinutes = shift.getBreakDurationMinutes() != null ? shift.getBreakDurationMinutes() : 0;

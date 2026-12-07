@@ -23,7 +23,10 @@ export default function AttendanceWidget() {
 
   // pre-fill with the logged-in employee's ID (read after first render)
   useEffect(() => {
-    if (session.employeeId) setEmployeeId((current) => current || session.employeeId);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (session.employeeId) setEmployeeId((current) => current || session.employeeId);
+    });
   }, [session.employeeId]);
   const [idInput, setIdInput] = useState("");
 
@@ -42,23 +45,62 @@ export default function AttendanceWidget() {
     return () => clearInterval(t);
   }, []);
 
+  // const loadToday = useCallback(async () => {
+  //   if (!employeeId) return null;
+  //   setLoading(true);
+  //   setLoadError("");
+  //   const result = await callApi(() => getTodayAttendance(employeeId));
+  //   setLoading(false);
+  //   if (result.ok) {
+  //     setToday(result.data);
+  //     return result.data;
+  //   }
+  //   setToday(null);
+  //   setLoadError(getErrorMessage(result));
+  //   return null;
+  // }, [employeeId]);
   const loadToday = useCallback(async () => {
-    if (!employeeId) return null;
-    setLoading(true);
-    setLoadError("");
-    const result = await callApi(() => getTodayAttendance(employeeId));
-    setLoading(false);
-    if (result.ok) {
-      setToday(result.data);
-      return result.data;
-    }
+  if (!employeeId) {
     setToday(null);
-    setLoadError(getErrorMessage(result));
+    setLoading(false);
     return null;
-  }, [employeeId]);
+  }
+
+  setLoading(true);
+  setLoadError("");
+
+  const result = await callApi(() => getTodayAttendance(employeeId));
+
+  if (result.ok) {
+    setToday(result.data || null);
+    setLoadError("");
+    setLoading(false);
+    return result.data;
+  }
+
+  setToday(null);
+  setLoadError(getErrorMessage(result));
+  setLoading(false);
+  return null;
+}, [employeeId]);
+
+useEffect(() => {
+  // deferred one tick: React warns about setState called directly in an effect body
+  queueMicrotask(() => {
+    if (employeeId) {
+      loadToday();
+    } else {
+      setToday(null);
+      setLoading(false);
+    }
+  });
+}, [employeeId, loadToday]);
 
   useEffect(() => {
-    loadToday();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      loadToday();
+    });
   }, [loadToday]);
 
   const saveEmployeeId = (e) => {
@@ -180,7 +222,7 @@ export default function AttendanceWidget() {
       ) : (
         <>
           {loading && !today && (
-            <p className="mb-3 text-sm text-slate-400">Checking today's attendance...</p>
+            <p className="mb-3 text-sm text-slate-400">Checking today&apos;s attendance...</p>
           )}
 
           {loadError && (

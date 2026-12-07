@@ -41,13 +41,16 @@ export default function PayrollErrorLogPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
-      else router.replace("/dashboard");
-    } catch {
-      router.replace("/login");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
+        else router.replace("/dashboard");
+      } catch {
+        router.replace("/login");
+      }
+    });
   }, [router]);
 
   const load = useCallback(async () => {
@@ -75,7 +78,10 @@ export default function PayrollErrorLogPage() {
   }, [month]);
 
   useEffect(() => {
-    if (allowed) load();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (allowed) load();
+    });
   }, [allowed, load]);
 
   if (!allowed) return null;

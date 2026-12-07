@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { SEND_REASON } from "../../../services/features/payrollDraftService.js";
 import { formatMoney } from "../../../services/features/utils/salaryHelpers.js";
+import { MASK } from "../../../services/payrollRoleView.js";
 import RecalculateRowButton from "./RecalculateRowButton.jsx";
 
 const PAGE_SIZE = 10;
@@ -25,6 +26,7 @@ export default function PayrollDraftTable({
   onToggle, // (id) => void
   onToggleAll, // (ticked: boolean) => void   (all rows of the current filter)
   marks, // { [rowId]: "APPROVED" | "REJECTED" }
+  maskMoney = false, // S-25: HR roles see Gross only, Deductions / LOP / Net Pay are masked
 }) {
   const [page, setPage] = useState(1);
   const [editingId, setEditingId] = useState(null);
@@ -33,8 +35,11 @@ export default function PayrollDraftTable({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setPage(1);
-    setEditingId(null);
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      setPage(1);
+      setEditingId(null);
+    });
   }, [resetKey]);
 
   const colCount = selectable ? 10 : 9;
@@ -190,15 +195,17 @@ export default function PayrollDraftTable({
                       {editing ? (
                         <input type="number" min="0" step="0.01" name="deductions"
                           value={draft.deductions} onChange={handleChange} className={inputClass} />
+                      ) : maskMoney ? (
+                        MASK
                       ) : (
                         formatMoney(r.deductions, currency)
                       )}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right text-slate-300">
-                      {formatMoney(r.lop, currency)}
+                      {maskMoney ? MASK : formatMoney(r.lop, currency)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-100">
-                      {formatMoney(editing && net !== null ? net : r.net, currency)}
+                      {maskMoney ? MASK : formatMoney(editing && net !== null ? net : r.net, currency)}
                     </td>
 
                     <td className="px-4 py-3">

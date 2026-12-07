@@ -39,16 +39,19 @@ export default function AddUserPage() {
 
   // Only SUPER_ADMIN can open this page
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      if (user.role === "SUPER_ADMIN") {
-        setAllowed(true);
-      } else {
-        router.replace("/dashboard");
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        if (user.role === "SUPER_ADMIN") {
+          setAllowed(true);
+        } else {
+          router.replace("/dashboard");
+        }
+      } catch {
+        router.replace("/login");
       }
-    } catch {
-      router.replace("/login");
-    }
+    });
   }, [router]);
 
   // Load roles for the dropdown

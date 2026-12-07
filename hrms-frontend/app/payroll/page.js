@@ -68,15 +68,18 @@ export default function PayrollProcessingPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    try {
-      const user = JSON.parse(localStorage.getItem("user") || "{}");
-      setRole(user.role || "");
-      setMeName(user.fullName || user.name || user.email || "You");
-      if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
-      else router.replace("/dashboard");
-    } catch {
-      router.replace("/login");
-    }
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      try {
+        const user = JSON.parse(localStorage.getItem("user") || "{}");
+        setRole(user.role || "");
+        setMeName(user.fullName || user.name || user.email || "You");
+        if (PAYROLL_ROLES.includes(user.role)) setAllowed(true);
+        else router.replace("/dashboard");
+      } catch {
+        router.replace("/login");
+      }
+    });
   }, [router]);
 
   const loadBatch = useCallback(async () => {
@@ -91,7 +94,10 @@ export default function PayrollProcessingPage() {
   }, [month]);
 
   useEffect(() => {
-    if (allowed) loadBatch();
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      if (allowed) loadBatch();
+    });
   }, [allowed, loadBatch]);
 
   // run one batch action (create / processing / approve / lock), then reload the batch
@@ -141,7 +147,7 @@ export default function PayrollProcessingPage() {
   // ask the backend how far it is while the POST is still running
   useEffect(() => {
     if (!processing) {
-      setProgress(null);
+      queueMicrotask(() => setProgress(null)); // deferred one tick (lint: set-state-in-effect)
       return;
     }
     let stop = false;

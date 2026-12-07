@@ -66,14 +66,6 @@ export const formatDate = (iso) =>
 export const monthKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; // "2026-10"
 
 // ---------- API record -> the shape the pages use ----------
-const normalizeTeamMember = (m) => ({
-  id: m.id ?? m.employeeId,
-  name: m.name || m.fullName || `${m.firstName || ""} ${m.lastName || ""}`.trim() || "Unknown",
-  code: m.employeeCode || m.code || "",
-  department: (typeof m.department === "string" ? m.department : m.department?.name) || "",
-  designation: m.designation || "",
-});
-
 const normalizeRequest = (r) => {
   const emp = r.employee || {};
   const start = String(r.startDate || r.fromDate || "").slice(0, 10);
@@ -97,14 +89,6 @@ const normalizeRequest = (r) => {
     managerComment: r.managerComment || r.comment || r.remarks || "",
   };
 };
-
-const normalizeCalendarEntry = (e) => ({
-  date: String(e.date || e.attendanceDate || "").slice(0, 10),
-  employeeId: e.employeeId ?? e.employee?.id,
-  employeeName: e.employeeName || e.employee?.fullName || "Unknown",
-  status: String(e.status || "").trim().toUpperCase().replace(/[\s-]+/g, "_"),
-  leaveType: e.leaveType?.name || e.leaveType || "",
-});
 
 // ---------- API calls ----------
 const toArray = (data, ...keys) => {

@@ -9,5 +9,6 @@ import java.util.Optional;
 @Repository
 public interface LeavePolicyRepository extends JpaRepository<LeavePolicy, Long> {
     boolean existsByLeaveTypeIgnoreCase(String leaveType);
+    boolean existsByLeaveTypeIgnoreCaseAndIdNot(String leaveType, Long id);
     Optional<LeavePolicy> findByLeaveTypeIgnoreCase(String leaveType);
 }

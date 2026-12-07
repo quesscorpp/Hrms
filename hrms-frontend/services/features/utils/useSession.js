@@ -37,7 +37,10 @@ export function useSession() {
   const [session, setSession] = useState({ role: "", employeeId: "", fullName: "", ready: false });
 
   useEffect(() => {
-    setSession({ ...readSession(), ready: true });
+    // deferred one tick: React warns about setState called directly in an effect body
+    queueMicrotask(() => {
+      setSession({ ...readSession(), ready: true });
+    });
   }, []);
 
   return session;
