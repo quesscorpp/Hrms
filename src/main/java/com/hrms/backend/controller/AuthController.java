@@ -43,7 +43,6 @@ public class AuthController {
     @Value("${app.frontend-url:http://localhost:3000}")
     private String frontendUrl;
 
-    // Stores one-time reset tokens with 15-minute expiry (token -> email + expiry)
     private final Map<String, ResetTokenData> resetTokens = new ConcurrentHashMap<>();
 
     private record ResetTokenData(String email, Instant expiresAt) {}
@@ -72,16 +71,20 @@ public class AuthController {
         if (userOptional.isPresent() && passwordEncoder.matches(password, userOptional.get().getPassword())) {
             User user = userOptional.get();
             String token = jwtUtil.generateToken(user.getEmail());
+            String roleName = user.getRole().getName();
 
             Long employeeId = employeeRepository.findFirstByEmailIgnoreCase(user.getEmail())
                     .map(Employee::getId)
                     .orElse(null);
 
             response.put("token", token);
+            response.put("role", roleName);
+            response.put("employeeId", employeeId);
+
             Map<String, Object> userData = new HashMap<>();
             userData.put("id", user.getId());
             userData.put("email", user.getEmail());
-            userData.put("role", user.getRole().getName());
+            userData.put("role", roleName);
             userData.put("fullName", user.getFullName());
             userData.put("employeeId", employeeId);
             response.put("user", userData);

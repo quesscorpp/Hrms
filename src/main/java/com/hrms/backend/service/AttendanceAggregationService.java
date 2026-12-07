@@ -3,10 +3,12 @@ package com.hrms.backend.service;
 import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
+import com.hrms.backend.entity.LeaveRequest;
 import com.hrms.backend.entity.Shift;
 import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.HolidayRepository;
+import com.hrms.backend.repository.LeaveRequestRepository;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,19 +23,22 @@ public class AttendanceAggregationService {
     private final EmployeeRepository employeeRepository;
     private final AttendanceRepository attendanceRepository;
     private final HolidayRepository holidayRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
     private final AttendanceCalculationService calculationService;
 
     public AttendanceAggregationService(EmployeeRepository employeeRepository,
                                         AttendanceRepository attendanceRepository,
                                         HolidayRepository holidayRepository,
+                                        LeaveRequestRepository leaveRequestRepository,
                                         AttendanceCalculationService calculationService) {
         this.employeeRepository = employeeRepository;
         this.attendanceRepository = attendanceRepository;
         this.holidayRepository = holidayRepository;
+        this.leaveRequestRepository = leaveRequestRepository;
         this.calculationService = calculationService;
     }
 
-    // Runs daily at 23:30 IST to finalize Present / Late / Half-Day / Absent statuses
+    // Runs daily at 23:30 IST to finalize daily statuses
     @Scheduled(cron = "0 30 23 * * *", zone = "Asia/Kolkata")
     public void runDailyAggregationJob() {
         aggregateForDate(LocalDate.now());
@@ -52,6 +57,14 @@ public class AttendanceAggregationService {
             }
         }
 
+        Set<Long> employeesOnApprovedLeave = new HashSet<>();
+        for (LeaveRequest lr : leaveRequestRepository
+                .findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual("APPROVED", date, date)) {
+            if (lr.getEmployeeId() != null) {
+                employeesOnApprovedLeave.add(lr.getEmployeeId());
+            }
+        }
+
         Map<Long, Boolean> orgHolidayCache = new HashMap<>();
 
         int present = 0;
@@ -59,7 +72,9 @@ public class AttendanceAggregationService {
         int halfDay = 0;
         int incomplete = 0;
         int absentMarked = 0;
-        int skippedNonWorking = 0;
+        int leaveMarked = 0;
+        int holidayMarked = 0;
+        int weeklyOffMarked = 0;
 
         for (Employee emp : activeEmployees) {
             Attendance existing = attendanceByEmpId.get(emp.getId());
@@ -76,26 +91,38 @@ public class AttendanceAggregationService {
                     case "LATE" -> late++;
                     case "HALF_DAY" -> halfDay++;
                     case "ABSENT" -> absentMarked++;
+                    case "LEAVE" -> leaveMarked++;
+                    case "HOLIDAY" -> holidayMarked++;
+                    case "WEEKLY_OFF" -> weeklyOffMarked++;
                     default -> incomplete++;
                 }
                 continue;
             }
 
-            if (isWeeklyOff(emp, shift, date) || isHoliday(emp, date, orgHolidayCache)) {
-                skippedNonWorking++;
-                continue;
+            String resolvedStatus;
+            if (employeesOnApprovedLeave.contains(emp.getId())) {
+                resolvedStatus = "LEAVE";
+                leaveMarked++;
+            } else if (isHoliday(emp, date, orgHolidayCache)) {
+                resolvedStatus = "HOLIDAY";
+                holidayMarked++;
+            } else if (isWeeklyOff(emp, shift, date)) {
+                resolvedStatus = "WEEKLY_OFF";
+                weeklyOffMarked++;
+            } else {
+                resolvedStatus = "ABSENT";
+                absentMarked++;
             }
 
-            Attendance absent = new Attendance();
-            absent.setEmployee(emp);
-            absent.setShift(shift);
-            absent.setAttendanceDate(date);
-            absent.setWorkingMinutes(0L);
-            absent.setIsLate(false);
-            absent.setIsEarlyExit(false);
-            absent.setStatus("ABSENT");
-            attendanceRepository.save(absent);
-            absentMarked++;
+            Attendance row = new Attendance();
+            row.setEmployee(emp);
+            row.setShift(shift);
+            row.setAttendanceDate(date);
+            row.setWorkingMinutes(0L);
+            row.setIsLate(false);
+            row.setIsEarlyExit(false);
+            row.setStatus(resolvedStatus);
+            attendanceRepository.save(row);
         }
 
         Map<String, Object> summary = new LinkedHashMap<>();
@@ -106,7 +133,9 @@ public class AttendanceAggregationService {
         summary.put("halfDay", halfDay);
         summary.put("incomplete", incomplete);
         summary.put("absent", absentMarked);
-        summary.put("skippedNonWorking", skippedNonWorking);
+        summary.put("leave", leaveMarked);
+        summary.put("holiday", holidayMarked);
+        summary.put("weeklyOff", weeklyOffMarked);
         return summary;
     }
 

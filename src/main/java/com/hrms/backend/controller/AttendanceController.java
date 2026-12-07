@@ -11,13 +11,18 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @RestController
@@ -44,12 +49,14 @@ public class AttendanceController {
     }
 
     private DailyAttendanceResponse mapToResponse(Attendance att) {
-        String empName = att.getEmployee().getFirstName() + " " + att.getEmployee().getLastName();
-        String deptName = att.getEmployee().getDepartment() != null ? att.getEmployee().getDepartment() : "General";
+        Employee emp = att.getEmployee();
+        String empName = emp.getFirstName() + " " + emp.getLastName();
+        String deptName = emp.getDepartment() != null ? emp.getDepartment() : "General";
 
         return new DailyAttendanceResponse(
                 att.getId(),
-                att.getEmployee().getId(),
+                emp.getId(),
+                emp.getEmployeeCode(),
                 empName,
                 deptName,
                 att.getAttendanceDate(),
@@ -62,44 +69,63 @@ public class AttendanceController {
         );
     }
 
+    private boolean isPrivilegedViewer(Authentication auth) {
+        if (auth == null) return false;
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(r -> r.equals("ROLE_HR_ADMIN")
+                        || r.equals("ROLE_SUPER_ADMIN")
+                        || r.equals("ROLE_MANAGER")
+                        || r.equals("ROLE_FINANCE_ADMIN"));
+    }
+
     @GetMapping("/today/{employeeId}")
     public ResponseEntity<?> getTodayStatus(@PathVariable Long employeeId) {
         LocalDate today = LocalDate.now();
-        return attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today)
-                .map(att -> ResponseEntity.ok(Map.of(
-                        "checkedIn", att.getCheckInTime() != null,
-                        "checkedOut", att.getCheckOutTime() != null,
-                        "checkInTime", att.getCheckInTime() != null ? att.getCheckInTime().toString() : "",
-                        "checkOutTime", att.getCheckOutTime() != null ? att.getCheckOutTime().toString() : "",
-                        "status", att.getStatus()
-                )))
-                .orElseGet(() -> ResponseEntity.ok(Map.of(
-                        "checkedIn", false,
-                        "checkedOut", false,
-                        "status", "NOT_CHECKED_IN"
-                )));
+        Optional<Attendance> attOpt = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (attOpt.isPresent()) {
+            Attendance att = attOpt.get();
+            body.put("checkedIn", att.getCheckInTime() != null);
+            body.put("checkedOut", att.getCheckOutTime() != null);
+            body.put("checkInTime", att.getCheckInTime() != null ? att.getCheckInTime().toString() : null);
+            body.put("checkOutTime", att.getCheckOutTime() != null ? att.getCheckOutTime().toString() : null);
+            body.put("status", att.getStatus());
+            body.put("workingMinutes", att.getWorkingMinutes() != null ? att.getWorkingMinutes() : 0L);
+        } else {
+            body.put("checkedIn", false);
+            body.put("checkedOut", false);
+            body.put("checkInTime", null);
+            body.put("checkOutTime", null);
+            body.put("status", "NOT_CHECKED_IN");
+            body.put("workingMinutes", 0L);
+        }
+        return ResponseEntity.ok(body);
     }
 
     @PostMapping("/check-in")
     public ResponseEntity<?> checkIn(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
         if (employeeId == null) {
-            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required"));
+            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required", "errors", Map.of()));
         }
 
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
         if (emp == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "Employee not found"));
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Employee not found", "errors", Map.of()));
         }
 
         LocalDate today = LocalDate.now();
-        if (attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today).isPresent()) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("message", "Already checked in today"));
+        Optional<Attendance> existing = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+        if (existing.isPresent() && existing.get().getCheckInTime() != null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Already checked in today", "errors", Map.of()));
         }
 
         LocalTime now = LocalTime.now().withNano(0);
-        Attendance attendance = new Attendance();
+        Attendance attendance = existing.orElseGet(Attendance::new);
         attendance.setEmployee(emp);
         attendance.setShift(emp.getShift());
         attendance.setAttendanceDate(today);
@@ -126,20 +152,20 @@ public class AttendanceController {
     public ResponseEntity<?> checkOut(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
         if (employeeId == null) {
-            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required"));
+            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required", "errors", Map.of()));
         }
 
         LocalDate today = LocalDate.now();
         Attendance attendance = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today)
                 .orElse(null);
 
-        if (attendance == null) {
+        if (attendance == null || attendance.getCheckInTime() == null) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("message", "Cannot clock out without clocking in first"));
+                    .body(Map.of("message", "Cannot clock out without clocking in first", "errors", Map.of()));
         }
         if (attendance.getCheckOutTime() != null) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("message", "Already clocked out today"));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Already clocked out today", "errors", Map.of()));
         }
 
         LocalTime now = LocalTime.now().withNano(0);
@@ -150,16 +176,19 @@ public class AttendanceController {
         return ResponseEntity.ok(Map.of(
                 "message", "Clocked out successfully at " + now,
                 "checkOutTime", now.toString(),
-                "workingMinutes", saved.getWorkingMinutes(),
+                "workingMinutes", saved.getWorkingMinutes() != null ? saved.getWorkingMinutes() : 0L,
                 "status", saved.getStatus()
         ));
     }
 
     @GetMapping("/daily/{date}")
     public ResponseEntity<List<DailyAttendanceResponse>> getDailyAttendance(
-            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            Authentication auth) {
 
         List<Attendance> records = attendanceRepository.findByAttendanceDate(date);
+        records = restrictToSelfIfEmployee(records, auth);
+
         List<DailyAttendanceResponse> response = records.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
@@ -172,12 +201,14 @@ public class AttendanceController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) String department,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            Authentication auth) {
 
         LocalDate start = (startDate != null) ? startDate : LocalDate.now().withDayOfMonth(1);
         LocalDate end = (endDate != null) ? endDate : LocalDate.now();
 
         List<Attendance> records = attendanceRepository.findByAttendanceDateBetween(start, end);
+        records = restrictToSelfIfEmployee(records, auth);
 
         List<DailyAttendanceResponse> filtered = records.stream()
                 .map(this::mapToResponse)
@@ -188,10 +219,31 @@ public class AttendanceController {
         return ResponseEntity.ok(filtered);
     }
 
-    // N-41: Manual trigger for daily attendance aggregation job
     @PostMapping("/aggregate")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> triggerDailyAggregation(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
+    }
+
+    @PostMapping("/aggregate/{date}")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> triggerDailyAggregationByPath(
+            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
+    }
+
+    private List<Attendance> restrictToSelfIfEmployee(List<Attendance> records, Authentication auth) {
+        if (auth == null || isPrivilegedViewer(auth)) {
+            return records;
+        }
+        Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+        if (self.isEmpty()) {
+            return List.of();
+        }
+        Long selfId = self.get().getId();
+        return records.stream()
+                .filter(a -> a.getEmployee() != null && selfId.equals(a.getEmployee().getId()))
+                .toList();
     }
 }

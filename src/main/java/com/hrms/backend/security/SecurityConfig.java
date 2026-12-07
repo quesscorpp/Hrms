@@ -1,8 +1,6 @@
 package com.hrms.backend.security;
 
 import com.hrms.backend.repository.UserRepository;
-import java.util.Arrays;
-import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +17,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableMethodSecurity
@@ -60,28 +61,33 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/health", "/api/v1/health", "/api/v1/auth/**", "/error", "/api/v1/s3/**").permitAll()
+                .requestMatchers(
+                        "/health", "/api/v1/health", "/api/v1/auth/**", "/error", "/api/v1/s3/**",
+                        "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**"
+                ).permitAll()
                 .requestMatchers("/uploads/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/organizations").permitAll()
 
-                // Task N-6: Public access for recruitment endpoints
+                // Public access for recruitment endpoints
                 .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/job-openings").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/candidates").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/attendance/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/attendance/**").permitAll()
-             // Task N-38: Employee Core RBAC (HR/Super Admin edit; Employees view own via /me or /{id})
+
+                // Attendance RBAC (N-40, N-41)
+                .requestMatchers(HttpMethod.POST, "/api/v1/attendance/aggregate", "/api/v1/attendance/aggregate/**")
+                    .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
+                .requestMatchers("/api/v1/attendance/**").authenticated()
+
+                // Employee Core RBAC (N-38, T-42 self-edit checked in EmployeeController)
                 .requestMatchers(HttpMethod.POST, "/api/v1/employees", "/api/v1/employees/*/assign-shift")
                     .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
-                .requestMatchers(HttpMethod.PUT, "/api/v1/employees/me/profile")
-                    .authenticated()
                 .requestMatchers(HttpMethod.PUT, "/api/v1/employees/**")
-                    .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
+                    .authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/employees")
                     .hasAnyRole("HR_ADMIN", "FINANCE_ADMIN", "MANAGER", "SUPER_ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/employees/**")
                     .authenticated()
-                    
-                // Payroll & Payslip RBAC (FINANCE_ADMIN, HR_ADMIN, SUPER_ADMIN)
+
+                // Payroll & Payslip RBAC
                 .requestMatchers(HttpMethod.PUT, "/api/v1/payroll/batches/*/approve", "/api/v1/payroll/batches/*/lock")
                     .hasAnyRole("FINANCE_ADMIN", "SUPER_ADMIN")
                 .requestMatchers(
