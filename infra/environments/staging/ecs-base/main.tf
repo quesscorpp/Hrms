@@ -4,7 +4,7 @@ module "ecs_base" {
   tags   = { Project = "hrms", Env = "staging", Owner = "rahul" }
 
   # Fill these in later, when Hemant has created the buckets and the SES sender:
-  # s3_bucket_arns    = ["arn:aws:s3:::<bucket-name>"]
+  s3_bucket_arns = ["arn:aws:s3:::hrms-docs-staging", "arn:aws:s3:::hrms-payslips-staging"]
   # ses_identity_arns = ["arn:aws:ses:ap-south-1:056816919054:identity/<sender-email-or-domain>"]
 }
 
