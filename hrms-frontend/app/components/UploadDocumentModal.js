@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { X, Upload } from "lucide-react";
-import { uploadDocument } from "@/services/documentService";
+import { useState, useEffect, useRef } from "react";
+import { X, Upload, FileText } from "lucide-react";
+import { uploadWithProgress } from "@/services/hrAdminService"; // S-42: upload with progress bar
 
 const DOC_TYPES = [
   "Resume",
@@ -15,8 +15,9 @@ const DOC_TYPES = [
   "Other",
 ];
 
-const ALLOWED = ["application/pdf", "image/png", "image/jpeg"];
-const MAX_MB = 10;
+// N-43: the backend accepts only PDF / JPG, smaller than 5 MB
+const ALLOWED = ["application/pdf", "image/jpeg"];
+const MAX_MB = 5;
 
 export default function UploadDocumentModal({ onClose, onUploaded }) {
   const [form, setForm] = useState({
@@ -28,6 +29,10 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState(0); // S-42
+  const [preview, setPreview] = useState(""); // S-42 image preview url
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef(null);
 
   // close with the Escape key
   useEffect(() => {
@@ -41,20 +46,29 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
   const handleChange = (e) =>
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
 
-  const handleFile = (e) => {
-    const picked = e.target.files?.[0];
+  // used by the file box AND by drag & drop
+  const pickFile = (picked) => {
     setError("");
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview("");
     if (!picked) return setFile(null);
 
     if (!ALLOWED.includes(picked.type)) {
       setFile(null);
-      return setError("Only PDF, PNG or JPG files are allowed.");
+      return setError("Only PDF or JPG files are allowed.");
     }
     if (picked.size > MAX_MB * 1024 * 1024) {
       setFile(null);
       return setError(`File is too big. Maximum size is ${MAX_MB} MB.`);
     }
     setFile(picked);
+    if (picked.type.startsWith("image/")) setPreview(URL.createObjectURL(picked));
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    if (!saving) pickFile(e.dataTransfer.files?.[0]);
   };
 
   const handleSubmit = async (e) => {
@@ -62,15 +76,16 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
     if (!file) return setError("Please choose a file.");
 
     setSaving(true);
+    setProgress(0);
     setError("");
     try {
-      await uploadDocument({
+      await uploadWithProgress({
         file,
         ownerType: form.ownerType,
         ownerName: form.ownerName.trim(),
         email: form.email.trim(),
         docType: form.docType,
-      });
+      }, setProgress);
       await onUploaded();
     } catch (err) {
       setError(err.message || "Upload failed");
@@ -167,20 +182,52 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
             />
           </div>
 
+          {/* S-42 drag & drop zone */}
           <div>
             <label className="mb-1.5 block text-xs text-slate-400">
-              File (PDF, PNG or JPG, max {MAX_MB} MB)
+              File (PDF or JPG, max {MAX_MB} MB)
             </label>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-              onChange={handleFile}
-              className="w-full text-sm text-slate-300 file:mr-3 file:rounded-full file:border-0 file:bg-sky-500/15 file:px-4 file:py-2 file:text-sm file:font-medium file:text-sky-300 hover:file:bg-sky-500/25"
-            />
+            <div
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+              onClick={() => !saving && inputRef.current?.click()}
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition ${
+                dragging ? "border-sky-400 bg-sky-500/10" : "border-white/15 bg-slate-900/40 hover:border-sky-500/60"
+              }`}
+            >
+              <Upload size={22} className="text-sky-400" />
+              <p className="mt-2 text-sm text-slate-200">Drag a file here, or click to choose</p>
+              <input
+                ref={inputRef}
+                type="file"
+                hidden
+                accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg"
+                onChange={(e) => pickFile(e.target.files?.[0])}
+              />
+            </div>
+
             {file && (
-              <p className="mt-1.5 text-xs text-slate-500">
-                {file.name} ({(file.size / 1024).toFixed(0)} KB)
-              </p>
+              <div className="mt-3 flex items-center gap-3 rounded-xl border border-white/10 bg-slate-900/40 p-3">
+                {preview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={preview} alt="Preview" className="h-14 w-14 rounded-lg object-cover" />
+                ) : (
+                  <span className="flex h-14 w-14 items-center justify-center rounded-lg bg-red-500/10 text-red-300"><FileText size={24} /></span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-slate-100">{file.name}</p>
+                  <p className="text-xs text-slate-500">{(file.size / 1024).toFixed(0)} KB</p>
+                  {saving && (
+                    <div className="mt-2">
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-full rounded-full bg-sky-500 transition-all" style={{ width: `${progress}%` }} />
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">{progress}%</p>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>

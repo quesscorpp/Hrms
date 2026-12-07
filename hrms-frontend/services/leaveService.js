@@ -135,9 +135,9 @@ export const getLeaveBalances = async () => {
     const code = codeOf(b);
     if (!code) continue;
     const old = map.get(code) || {};
-    const total = num(b.totalDays ?? b.total ?? b.allocated ?? b.entitlement ?? b.annualQuota) ?? old.total ?? null;
-    const used = num(b.usedDays ?? b.used) ?? 0;
-    let remaining = num(b.remainingDays ?? b.remaining ?? b.balance);
+    const total = num(b.totalAllocated ?? b.totalDays ?? b.total ?? b.allocated ?? b.entitlement ?? b.annualQuota) ?? old.total ?? null;
+    const used = num(b.usedLeaves ?? b.usedDays ?? b.used) ?? 0;
+    let remaining = num(b.remainingBalance ?? b.remainingDays ?? b.remaining ?? b.balance);
     if (remaining === null && total !== null) remaining = total - used;
     upsert(code, {
       name: old.name || b.name || prettyLeaveType(code),

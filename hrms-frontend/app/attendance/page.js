@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import MainLayout from "../components/MainLayout";
 import AttendanceFilters from "../components/AttendanceFilters";
 import AttendanceTable from "../components/AttendanceTable";
+import AttendanceCalendar from "../components/AttendanceCalendar"; // S-40
 import {
   Users,
   UserCheck,
@@ -38,6 +39,7 @@ export default function AttendancePage() {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [view, setView] = useState("table"); // S-40: "table" | "calendar"
 
   const latestRequest = useRef(0);
 
@@ -280,10 +282,43 @@ export default function AttendancePage() {
         rangeError={rangeError}
       />
 
-      <AttendanceTable
-        records={filtered}
-        loading={loading}
-      />
+      {/* S-40 Table / Calendar switch */}
+      <div className="mb-4 inline-flex rounded-full bg-slate-800/60 p-1 text-sm">
+        {[["table", "Table"], ["calendar", "Calendar"]].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setView(key)}
+            className={`rounded-full px-5 py-1.5 transition ${
+              view === key ? "bg-sky-500 text-white" : "text-slate-300 hover:text-white"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === "table" ? (
+        <AttendanceTable records={filtered} loading={loading} />
+      ) : (
+        <AttendanceCalendar
+          month={from ? from.slice(0, 7) : defaultRange().from.slice(0, 7)}
+          records={filtered}
+          loading={loading}
+          onMonth={(ym) => {
+            // load the whole chosen month (up to today for the current month)
+            const [yy, mm] = ym.split("-").map(Number);
+            const last = new Date(yy, mm, 0);
+            const today = new Date();
+            const end = last > today ? today : last;
+            const pad = (n) => String(n).padStart(2, "0");
+            setFilters((f) => ({
+              ...f,
+              from: `${ym}-01`,
+              to: `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`,
+            }));
+          }}
+        />
+      )}
     </MainLayout>
   );
 }
