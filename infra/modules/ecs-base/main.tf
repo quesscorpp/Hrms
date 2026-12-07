@@ -1,0 +1,75 @@
+# Both roles are assumed by ECS tasks.
+data "aws_iam_policy_document" "ecs_tasks_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
+# Execution role: used by ECS itself to pull images and write logs.
+# The read-secrets policy is attached to it later by the secrets module (R-7 step 11).
+resource "aws_iam_role" "execution" {
+  name               = "hrms-${var.env}-ecs-execution"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "execution_managed" {
+  role       = aws_iam_role.execution.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+# Task role: used by the running app. No keys are stored in the app.
+resource "aws_iam_role" "task" {
+  name               = "hrms-${var.env}-ecs-task"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  tags               = var.tags
+}
+
+resource "aws_iam_role_policy" "task_s3" {
+  count = length(var.s3_bucket_arns) == 0 ? 0 : 1
+  name  = "s3-access"
+  role  = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = var.s3_bucket_arns
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = [for a in var.s3_bucket_arns : "${a}/*"]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "task_ses" {
+  count = length(var.ses_identity_arns) == 0 ? 0 : 1
+  name  = "ses-send"
+  role  = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ses:SendEmail", "ses:SendRawEmail"]
+      Resource = var.ses_identity_arns
+    }]
+  })
+}
+
+# Cluster. Container Insights stays off at first because it adds cost.
+resource "aws_ecs_cluster" "this" {
+  name = "hrms-${var.env}"
+  setting {
+    name  = "containerInsights"
+    value = "disabled"
+  }
+  tags = var.tags
+}

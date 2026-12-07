@@ -49,3 +49,8 @@ src/main/resources/application-loadtest.properties
 .env
 .env.*
 src/main/resources/application-local.properties
+
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
