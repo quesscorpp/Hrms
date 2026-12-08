@@ -49,3 +49,7 @@ src/main/resources/application-loadtest.properties
 .env
 .env.*
 src/main/resources/application-local.properties
+
+# Local SQLite DBs & scratch files
+data/
+Test-NetConnection
