@@ -1,3 +1,4 @@
+
 package com.hrms.backend.controller;
 
 import com.hrms.backend.dto.DailyAttendanceResponse;
@@ -7,6 +8,10 @@ import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -25,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+@Tag(name = "Attendance", description = "Employee attendance management APIs")
 @RestController
 @RequestMapping("/api/v1/attendance")
 @CrossOrigin(originPatterns = "*")
@@ -79,20 +85,26 @@ public class AttendanceController {
                         || r.equals("ROLE_FINANCE_ADMIN"));
     }
 
+    @Operation(summary = "Get today's attendance status",
+            description = "Retrieves today's check-in and check-out status for an employee")
     @GetMapping("/today/{employeeId}")
     public ResponseEntity<?> getTodayStatus(@PathVariable Long employeeId) {
         LocalDate today = LocalDate.now();
-        Optional<Attendance> attOpt = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+        Optional<Attendance> attOpt =
+                attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
 
         Map<String, Object> body = new LinkedHashMap<>();
         if (attOpt.isPresent()) {
             Attendance att = attOpt.get();
             body.put("checkedIn", att.getCheckInTime() != null);
             body.put("checkedOut", att.getCheckOutTime() != null);
-            body.put("checkInTime", att.getCheckInTime() != null ? att.getCheckInTime().toString() : null);
-            body.put("checkOutTime", att.getCheckOutTime() != null ? att.getCheckOutTime().toString() : null);
+            body.put("checkInTime",
+                    att.getCheckInTime() != null ? att.getCheckInTime().toString() : null);
+            body.put("checkOutTime",
+                    att.getCheckOutTime() != null ? att.getCheckOutTime().toString() : null);
             body.put("status", att.getStatus());
-            body.put("workingMinutes", att.getWorkingMinutes() != null ? att.getWorkingMinutes() : 0L);
+            body.put("workingMinutes",
+                    att.getWorkingMinutes() != null ? att.getWorkingMinutes() : 0L);
         } else {
             body.put("checkedIn", false);
             body.put("checkedOut", false);
@@ -104,11 +116,14 @@ public class AttendanceController {
         return ResponseEntity.ok(body);
     }
 
+    @Operation(summary = "Employee check-in",
+            description = "Records an employee's attendance check-in")
     @PostMapping("/check-in")
     public ResponseEntity<?> checkIn(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
         if (employeeId == null) {
-            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required", "errors", Map.of()));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "employeeId is required", "errors", Map.of()));
         }
 
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
@@ -118,7 +133,9 @@ public class AttendanceController {
         }
 
         LocalDate today = LocalDate.now();
-        Optional<Attendance> existing = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+        Optional<Attendance> existing =
+                attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+
         if (existing.isPresent() && existing.get().getCheckInTime() != null) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Already checked in today", "errors", Map.of()));
@@ -148,21 +165,27 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "Employee check-out",
+            description = "Records an employee's attendance check-out")
     @PostMapping("/check-out")
     public ResponseEntity<?> checkOut(@RequestBody Map<String, Long> payload) {
         Long employeeId = payload.get("employeeId");
         if (employeeId == null) {
-            return ResponseEntity.badRequest().body(Map.of("message", "employeeId is required", "errors", Map.of()));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "employeeId is required", "errors", Map.of()));
         }
 
         LocalDate today = LocalDate.now();
-        Attendance attendance = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today)
-                .orElse(null);
+        Attendance attendance =
+                attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today)
+                        .orElse(null);
 
         if (attendance == null || attendance.getCheckInTime() == null) {
             return ResponseEntity.badRequest()
-                    .body(Map.of("message", "Cannot clock out without clocking in first", "errors", Map.of()));
+                    .body(Map.of("message", "Cannot clock out without clocking in first",
+                            "errors", Map.of()));
         }
+
         if (attendance.getCheckOutTime() != null) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Already clocked out today", "errors", Map.of()));
@@ -176,11 +199,14 @@ public class AttendanceController {
         return ResponseEntity.ok(Map.of(
                 "message", "Clocked out successfully at " + now,
                 "checkOutTime", now.toString(),
-                "workingMinutes", saved.getWorkingMinutes() != null ? saved.getWorkingMinutes() : 0L,
+                "workingMinutes", saved.getWorkingMinutes() != null
+                        ? saved.getWorkingMinutes() : 0L,
                 "status", saved.getStatus()
         ));
     }
 
+    @Operation(summary = "Get daily attendance",
+            description = "Retrieves attendance records for a specific date")
     @GetMapping("/daily/{date}")
     public ResponseEntity<List<DailyAttendanceResponse>> getDailyAttendance(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -196,54 +222,72 @@ public class AttendanceController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "Get attendance history",
+            description = "Retrieves attendance history filtered by date range, department, and status")
     @GetMapping("/history")
     public ResponseEntity<List<DailyAttendanceResponse>> getAttendanceHistory(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) String department,
             @RequestParam(required = false) String status,
             Authentication auth) {
 
-        LocalDate start = (startDate != null) ? startDate : LocalDate.now().withDayOfMonth(1);
+        LocalDate start = (startDate != null)
+                ? startDate : LocalDate.now().withDayOfMonth(1);
         LocalDate end = (endDate != null) ? endDate : LocalDate.now();
 
-        List<Attendance> records = attendanceRepository.findByAttendanceDateBetween(start, end);
+        List<Attendance> records =
+                attendanceRepository.findByAttendanceDateBetween(start, end);
         records = restrictToSelfIfEmployee(records, auth);
 
         List<DailyAttendanceResponse> filtered = records.stream()
                 .map(this::mapToResponse)
-                .filter(dto -> department == null || department.isEmpty() || dto.getDepartmentName().equalsIgnoreCase(department))
-                .filter(dto -> status == null || status.isEmpty() || dto.getStatus().equalsIgnoreCase(status))
+                .filter(dto -> department == null || department.isEmpty()
+                        || dto.getDepartmentName().equalsIgnoreCase(department))
+                .filter(dto -> status == null || status.isEmpty()
+                        || dto.getStatus().equalsIgnoreCase(status))
                 .collect(Collectors.toList());
 
         return ResponseEntity.ok(filtered);
     }
 
+    @Operation(summary = "Trigger daily attendance aggregation",
+            description = "Aggregates attendance records for a date")
     @PostMapping("/aggregate")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> triggerDailyAggregation(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
     }
 
+    @Operation(summary = "Trigger attendance aggregation by date",
+            description = "Aggregates attendance records for the date supplied in the path")
     @PostMapping("/aggregate/{date}")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> triggerDailyAggregationByPath(
-            @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @PathVariable
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
     }
 
-    private List<Attendance> restrictToSelfIfEmployee(List<Attendance> records, Authentication auth) {
+    private List<Attendance> restrictToSelfIfEmployee(
+            List<Attendance> records, Authentication auth) {
         if (auth == null || isPrivilegedViewer(auth)) {
             return records;
         }
+
         Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
         if (self.isEmpty()) {
             return List.of();
         }
+
         Long selfId = self.get().getId();
         return records.stream()
-                .filter(a -> a.getEmployee() != null && selfId.equals(a.getEmployee().getId()))
+                .filter(a -> a.getEmployee() != null
+                        && selfId.equals(a.getEmployee().getId()))
                 .toList();
     }
 }

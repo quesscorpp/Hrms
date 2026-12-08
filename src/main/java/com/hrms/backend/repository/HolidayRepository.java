@@ -16,4 +16,8 @@ public interface HolidayRepository extends JpaRepository<Holiday, Long> {
             LocalDate startDate,
             LocalDate endDate
     );
+
+    List<Holiday> findByOrganization_Id(Long organizationId);
+
+    List<Holiday> findByOrganization_IdAndActiveTrue(Long organizationId);
 }

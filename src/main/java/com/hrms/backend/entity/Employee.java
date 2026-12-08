@@ -1,10 +1,14 @@
+
 package com.hrms.backend.entity;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hrms.backend.audit.Audit;
+import com.hrms.backend.validation.ValidIndianMobileNumber;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -13,6 +17,7 @@ import java.time.LocalDateTime;
 @Table(name = "employees")
 @Audit(entityType = "Employee")
 public class Employee {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -27,7 +32,10 @@ public class Employee {
     @Column(name = "last_name", nullable = false)
     private String lastName;
 
+    @Email(message = "Invalid email format")
     private String email;
+
+    @ValidIndianMobileNumber
     private String phone;
 
     @Column(name = "date_of_birth")
@@ -42,6 +50,7 @@ public class Employee {
     private String emergencyContactName;
 
     @Column(name = "emergency_contact_phone")
+    @ValidIndianMobileNumber
     private String emergencyContactPhone;
 
     @Column(name = "emergency_contact_relation")
@@ -66,12 +75,20 @@ public class Employee {
 
     // --- Statutory & Bank Details ---
     @Column(name = "pan_number")
+    @Pattern(
+        regexp = "(?i)^$|^[A-Z]{5}[0-9]{4}[A-Z]$",
+        message = "Invalid PAN format"
+    )
     private String panNumber;
 
     @Column(name = "aadhaar_number")
     private String aadhaarNumber;
 
     @Column(name = "uan_number")
+    @Pattern(
+        regexp = "^$|^[0-9]{12}$",
+        message = "UAN must be 12 digits"
+    )
     private String uanNumber;
 
     @Column(name = "pf_number")
@@ -129,7 +146,9 @@ public class Employee {
         this.updatedAt = LocalDateTime.now();
     }
 
-    public String getFullName() { return firstName + " " + lastName; }
+    public String getFullName() {
+        return firstName + " " + lastName;
+    }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
