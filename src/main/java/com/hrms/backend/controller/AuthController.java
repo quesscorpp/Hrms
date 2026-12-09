@@ -112,9 +112,9 @@ public class AuthController {
         newUser.setPassword(passwordEncoder.encode(userData.get("password")));
         newUser.setFullName(userData.get("fullName"));
 
-        String roleName = userData.getOrDefault("role", "EMPLOYEE");
-        Role role = roleRepository.findByName(roleName)
-                .orElseThrow(() -> new RuntimeException("Role not found in database: " + roleName));
+     // Public signup always assigns EMPLOYEE (ignores any role sent in request body)
+        Role role = roleRepository.findByName("EMPLOYEE")
+                .orElseThrow(() -> new RuntimeException("Role not found in database: EMPLOYEE"));
         newUser.setRole(role);
 
         userRepository.save(newUser);
