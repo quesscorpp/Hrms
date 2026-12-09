@@ -47,6 +47,7 @@ locals {
     APP_BASE_URL         = var.api_url
     APP_FRONTEND_URL     = var.web_url
     CORS_ALLOWED_ORIGINS = var.web_url
+    SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
   }
 
   # Secret ARNs only, never values. Sentry is added when its secret exists.
