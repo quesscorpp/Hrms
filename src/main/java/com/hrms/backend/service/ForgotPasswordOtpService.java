@@ -51,7 +51,8 @@ public class ForgotPasswordOtpService {
             String message,
             String sentTo,
             int expiresInMinutes,
-            String deliveryMode
+            String deliveryMode,
+            String devOtp
     ) {}
 
     public record VerifyOtpResponse(
@@ -141,7 +142,8 @@ public class ForgotPasswordOtpService {
                 "OTP sent successfully to " + recipientEmail,
                 recipientEmail,
                 OTP_EXPIRY_MINUTES,
-                deliveryMode
+                deliveryMode,
+                "LOCAL_LOG".equals(deliveryMode) ? otp : null
         );
     }
 
