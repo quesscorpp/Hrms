@@ -53,17 +53,32 @@ class PayrollErrorsAndStructureApiTest {
     private SalaryStructureRepository structureRepository;
 
     @Test
-    void financeAdminRoleIsSeededAndAcceptedOnSignup() {
+    void financeAdminRoleIsSeededAndSignupValidatesCompanyAndDuplicateEmail() {
         assertTrue(roleRepository.findByName("FINANCE_ADMIN").isPresent());
+
+        ResponseEntity<?> missingCompany = authController.signup(Map.of(
+                "fullName", "Finance Lead",
+                "email", "finance.lead@hrms.test",
+                "password", "StrongPass@123"
+        ));
+        assertEquals(HttpStatus.BAD_REQUEST, missingCompany.getStatusCode());
 
         ResponseEntity<?> response = authController.signup(Map.of(
                 "fullName", "Finance Lead",
                 "email", "finance.lead@hrms.test",
+                "companyName", "Acme Corp",
                 "password", "StrongPass@123",
                 "role", "FINANCE_ADMIN"
         ));
-
         assertEquals(HttpStatus.OK, response.getStatusCode());
+
+        ResponseEntity<?> duplicate = authController.signup(Map.of(
+                "fullName", "Finance Lead",
+                "email", "finance.lead@hrms.test",
+                "companyName", "Acme Corp",
+                "password", "StrongPass@123"
+        ));
+        assertEquals(HttpStatus.CONFLICT, duplicate.getStatusCode());
     }
 
     @Test
