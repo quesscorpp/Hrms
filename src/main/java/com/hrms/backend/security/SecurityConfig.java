@@ -61,13 +61,13 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(
-                        "/health", "/api/v1/health", "/api/v1/auth/**", "/error", "/api/v1/s3/**",
-                        "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**"
-                ).permitAll()
-                .requestMatchers("/uploads/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/organizations").permitAll()
-
+            		.requestMatchers(
+                            "/health", "/api/v1/health", "/api/v1/auth/**", "/error",
+                            "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**"
+                    ).permitAll()
+                    .requestMatchers("/uploads/**").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/organizations").hasRole("SUPER_ADMIN")
+                    
                 // Public access for recruitment endpoints
                 .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/job-openings").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/candidates").permitAll()
