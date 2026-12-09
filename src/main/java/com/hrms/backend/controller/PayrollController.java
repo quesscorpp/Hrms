@@ -153,6 +153,11 @@ public class PayrollController {
         return ResponseEntity.ok(payrollService.processMonthlyPayrollWithSummary(month));
     }
 
+    @GetMapping("/process/{month}/status")
+    public ResponseEntity<PayrollProcessingService.PayrollProgress> getPayrollProcessStatus(@PathVariable String month) {
+        return ResponseEntity.ok(payrollService.getProcessingStatus(month));
+    }
+
     @GetMapping("/process/{month}/errors")
     public ResponseEntity<List<PayrollProcessingService.PayrollErrorItem>> getPayrollProcessErrors(@PathVariable String month) {
         return ResponseEntity.ok(payrollService.getProcessingErrorsForMonth(month));
@@ -234,6 +239,16 @@ public class PayrollController {
     @GetMapping("/audit-logs/{month}")
     public ResponseEntity<?> getPayrollAuditLogs(@PathVariable String month) {
         List<PayrollAuditLog> logs = payrollAuditLogRepository.findByPayrollMonthOrderByChangedAtDesc(month);
+        return ResponseEntity.ok(logs);
+    }
+
+    @GetMapping("/{id}/audit-log")
+    public ResponseEntity<?> getPayrollRowAuditLog(@PathVariable Long id) {
+        if (!payrollRepository.existsById(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Payroll record not found"));
+        }
+        List<PayrollAuditLog> logs = payrollAuditLogRepository.findByPayrollIdOrderByChangedAtDesc(id);
         return ResponseEntity.ok(logs);
     }
 
