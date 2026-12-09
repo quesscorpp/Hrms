@@ -235,8 +235,11 @@ public class BulkPayrollProcessor {
 
             return processedPayrolls;
         } catch (RuntimeException ex) {
-            log.error("PAYROLL_JOB_FAILED jobType=BULK_PAYROLL batchId={} month={} reason={}",
-                    batchId, monthStr, ex.getMessage(), ex);
+            String resolvedBatchId = (batchId != null) ? String.valueOf(batchId) : "N/A";
+            String resolvedOrgId = "ALL";
+            int failedCount = 1;
+            log.error("PAYROLL_JOB_FAILED jobType=BULK_PAYROLL batchId={} orgId={} failedCount={} month={} reason={}",
+                    resolvedBatchId, resolvedOrgId, failedCount, monthStr, ex.getMessage(), ex);
             throw ex;
         }
     }
