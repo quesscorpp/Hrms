@@ -43,7 +43,7 @@ resource "aws_iam_role_policy" "task_s3" {
       },
       {
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Action   = ["s3:GetObject", "s3:PutObject" ]
         Resource = [for a in var.s3_bucket_arns : "${a}/*"]
       }
     ]
@@ -58,7 +58,7 @@ resource "aws_iam_role_policy" "task_ses" {
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["ses:SendEmail", "ses:SendRawEmail"]
+      Action   = ["ses:SendTemplatedEmail"]
       Resource = var.ses_identity_arns
     }]
   })
