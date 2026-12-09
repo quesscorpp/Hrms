@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -50,7 +51,7 @@ public class AttendanceController {
 
     private DailyAttendanceResponse mapToResponse(Attendance att) {
         Employee emp = att.getEmployee();
-        String empName = emp.getFirstName() + " " + emp.getLastName();
+        String empName = ManagerController.resolveFullName(emp);
         String deptName = emp.getDepartment() != null ? emp.getDepartment() : "General";
 
         return new DailyAttendanceResponse(
@@ -77,6 +78,22 @@ public class AttendanceController {
                         || r.equals("ROLE_SUPER_ADMIN")
                         || r.equals("ROLE_MANAGER")
                         || r.equals("ROLE_FINANCE_ADMIN"));
+    }
+
+    private boolean isAdminOrFinanceViewer(Authentication auth) {
+        if (auth == null) return false;
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(r -> r.equals("ROLE_HR_ADMIN")
+                        || r.equals("ROLE_SUPER_ADMIN")
+                        || r.equals("ROLE_FINANCE_ADMIN"));
+    }
+
+    private boolean isManagerRole(Authentication auth) {
+        if (auth == null) return false;
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch("ROLE_MANAGER"::equals);
     }
 
     @GetMapping("/today/{employeeId}")
@@ -208,7 +225,7 @@ public class AttendanceController {
         LocalDate end = (endDate != null) ? endDate : LocalDate.now();
 
         List<Attendance> records = attendanceRepository.findByAttendanceDateBetween(start, end);
-        records = restrictToSelfIfEmployee(records, auth);
+        records = restrictRecordsForViewer(records, auth);
 
         List<DailyAttendanceResponse> filtered = records.stream()
                 .map(this::mapToResponse)
@@ -231,6 +248,28 @@ public class AttendanceController {
     public ResponseEntity<?> triggerDailyAggregationByPath(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
+    }
+
+    private List<Attendance> restrictRecordsForViewer(List<Attendance> records, Authentication auth) {
+        if (auth == null || isAdminOrFinanceViewer(auth)) {
+            return records;
+        }
+        if (isManagerRole(auth)) {
+            Optional<Employee> managerOpt = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+            if (managerOpt.isEmpty()) {
+                return List.of();
+            }
+            Employee mgr = managerOpt.get();
+            String mgrEmail = mgr.getEmail() != null ? mgr.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+            String mgrCode = mgr.getEmployeeCode() != null ? mgr.getEmployeeCode().trim().toLowerCase(Locale.ROOT) : "";
+            String mgrName = ManagerController.resolveFullName(mgr).toLowerCase(Locale.ROOT);
+
+            return records.stream()
+                    .filter(a -> a.getEmployee() != null
+                            && ManagerController.isDirectReport(a.getEmployee(), mgrEmail, mgrCode, mgrName))
+                    .toList();
+        }
+        return restrictToSelfIfEmployee(records, auth);
     }
 
     private List<Attendance> restrictToSelfIfEmployee(List<Attendance> records, Authentication auth) {
