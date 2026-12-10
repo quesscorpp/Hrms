@@ -24,3 +24,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "kms_key_arn" {
+  description = "KMS key (alias hrms-secrets, from R-2) that encrypts the secrets. Empty keeps the AWS default key."
+  type        = string
+  default     = ""
+}

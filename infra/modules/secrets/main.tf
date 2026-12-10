@@ -2,6 +2,7 @@ resource "aws_secretsmanager_secret" "this" {
   for_each                = toset(var.secret_names)
   name                    = "hrms/${var.env}/${each.value}"
   recovery_window_in_days = 7
+  kms_key_id              = var.kms_key_arn == "" ? null : var.kms_key_arn
   tags                    = var.tags
 }
 
@@ -38,4 +39,20 @@ resource "aws_iam_role_policy_attachment" "read_secrets" {
   count      = var.execution_role_name == "" ? 0 : 1
   role       = var.execution_role_name
   policy_arn = aws_iam_policy.read_secrets[0].arn
+}
+
+# The ECS execution role needs kms:Decrypt on the secrets key to read the secrets (R-3).
+resource "aws_iam_role_policy" "decrypt_secrets_key" {
+  count = var.execution_role_name == "" || var.kms_key_arn == "" ? 0 : 1
+  name  = "decrypt-secrets-key"
+  role  = var.execution_role_name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["kms:Decrypt"]
+      Resource = [var.kms_key_arn]
+    }]
+  })
 }
