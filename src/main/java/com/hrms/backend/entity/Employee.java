@@ -121,8 +121,12 @@ public class Employee {
     private String bankAccountNumber;
 
     @Column(name = "ifsc_code")
+    @Pattern(
+        regexp = "^$|^[A-Z]{4}0[A-Z0-9]{6}$",
+        message = "Invalid IFSC code format"
+    )
     private String ifscCode;
-
+    
     @Column(name = "resume_s3_url")
     private String resumeS3Url;
 

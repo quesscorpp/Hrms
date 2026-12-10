@@ -102,7 +102,7 @@ class EmployeeAttendanceApiFlowTest {
         JsonNode badErrors = objectMapper.readTree(badEmp.body()).path("errors");
         assertTrue(badErrors.has("phone"));
         assertTrue(badErrors.has("panNumber"));
-        assertTrue(badErrors.has("ifscCode"));
+        assertTrue(badErrors.has("ifscCode"), badEmp.body());
 
         // Create Shift & Employee (auto-generated EMP### code)
         HttpResponse<String> shiftRes = post("/api/v1/shifts", hrToken, Map.of(

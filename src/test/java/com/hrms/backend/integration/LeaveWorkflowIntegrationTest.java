@@ -1,4 +1,3 @@
-
 package com.hrms.backend.integration;
 
 import com.hrms.backend.entity.Employee;
@@ -89,7 +88,18 @@ class LeaveWorkflowIntegrationTest {
         organization.setName("V46 Test Organization");
         organization = organizationRepository.save(organization);
 
-        // Create employee
+        // Create manager employee record
+        Employee managerEmployee = new Employee();
+        managerEmployee.setEmployeeCode("V46-MGR-001");
+        managerEmployee.setFirstName("V46 Test");
+        managerEmployee.setLastName("Manager");
+        managerEmployee.setEmail("manager.v46@test.com");
+        managerEmployee.setStatus("ACTIVE");
+        managerEmployee.setOrganization(organization);
+
+        employeeRepository.save(managerEmployee);
+
+        // Create employee who reports to the manager
         employee = new Employee();
         employee.setEmployeeCode("V46-EMP-001");
         employee.setFirstName("V46");
@@ -97,6 +107,10 @@ class LeaveWorkflowIntegrationTest {
         employee.setEmail("employee.v46@test.com");
         employee.setStatus("ACTIVE");
         employee.setOrganization(organization);
+
+        // Assign employee to manager
+        employee.setReportingManager("V46 Test Manager");
+
         employee = employeeRepository.save(employee);
 
         // Create initial leave balance
@@ -136,7 +150,7 @@ class LeaveWorkflowIntegrationTest {
                 .getResponse()
                 .getContentAsString();
 
-        // FIX: Safely convert JsonPath numeric ID to Long
+        // Safely convert JsonPath numeric ID to Long
         Number leaveRequestIdNumber =
                 com.jayway.jsonpath.JsonPath.read(response, "$.id");
 
