@@ -84,7 +84,7 @@ const normalizeRequest = (r) => {
     reason: r.reason || "",
     status: String(r.status || "PENDING").trim().toUpperCase(),
     appliedOn: String(r.appliedOn || r.appliedDate || r.createdAt || "").slice(0, 10),
-    attachmentName: r.attachmentName || "",
+    attachmentName: r.attachmentName || attachmentNameFromUrl(r.attachmentUrl),
     attachmentUrl: r.attachmentUrl || "",
     managerComment: r.managerComment || r.comment || r.remarks || "",
   };
@@ -95,6 +95,17 @@ const toArray = (data, ...keys) => {
   if (Array.isArray(data)) return data;
   for (const k of keys) if (Array.isArray(data?.[k])) return data[k];
   return Array.isArray(data?.content) ? data.content : [];
+};
+
+// ".../documents/emp-5/<uuid>_certificate.pdf?X-Amz..." -> "certificate.pdf"
+const attachmentNameFromUrl = (url) => {
+  if (!url) return "";
+  const last = String(url).split("?")[0].split("/").pop() || "";
+  try {
+    return decodeURIComponent(last).replace(/^[0-9a-f-]{36}_/i, "");
+  } catch {
+    return last;
+  }
 };
 
 const byNewest = (a, b) => b.appliedOn.localeCompare(a.appliedOn) || Number(b.id) - Number(a.id);
@@ -124,23 +135,35 @@ const fetchTeamLeaves = () => {
 
 export const getTeamLeaveRequests = () => fetchTeamLeaves();
 
-// Naresh has no "my team" API yet, so the team strip is built from the people who
-// appear in the requests. (ASK NARESH for GET /manager/team and put it here.)
+// GET /api/v1/manager/team  -> [{ id, employeeCode, name, department, designation }]
+// Only the logged-in manager's direct reports. If the backend does not have this API
+// (404) or fails, the strip is built from the people in the leave requests instead.
 export const getManagerTeam = async () => {
-  const requests = await fetchTeamLeaves();
-  const seen = new Map();
-  for (const r of requests) {
-    if (r.employeeId !== undefined && r.employeeId !== null && !seen.has(r.employeeId)) {
-      seen.set(r.employeeId, {
-        id: r.employeeId,
-        name: r.employeeName,
-        code: r.employeeCode,
-        department: r.department,
-        designation: "",
-      });
+  try {
+    const data = await request(ENDPOINTS.managerTeam);
+    return toArray(data, "team", "employees").map((e) => ({
+      id: e.id,
+      name: e.name || e.fullName || [e.firstName, e.lastName].filter(Boolean).join(" "),
+      code: e.employeeCode || e.code || "",
+      department: typeof e.department === "object" ? e.department?.name || "" : e.department || "",
+      designation: typeof e.designation === "object" ? e.designation?.name || "" : e.designation || "",
+    }));
+  } catch {
+    const requests = await fetchTeamLeaves();
+    const seen = new Map();
+    for (const r of requests) {
+      if (r.employeeId !== undefined && r.employeeId !== null && !seen.has(r.employeeId)) {
+        seen.set(r.employeeId, {
+          id: r.employeeId,
+          name: r.employeeName,
+          code: r.employeeCode,
+          department: r.department,
+          designation: "",
+        });
+      }
     }
+    return [...seen.values()];
   }
-  return [...seen.values()];
 };
 
 // POST /api/v1/leaves/{id}/approve   body: { comment }

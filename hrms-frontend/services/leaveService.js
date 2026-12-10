@@ -157,12 +157,64 @@ export const getLeaveBalances = async () => {
   }));
 };
 
+// ---------- leave attachment (medical certificate) ----------
+// 1) POST /api/v1/s3/documents/presigned-url  { fileName, contentType, fileSizeBytes, employeeId }
+//        -> { uploadUrl, fileUrl, objectKey, storageType, expiresInMinutes }
+// 2a) storageType "s3" (staging / production): PUT the raw file to uploadUrl
+//     (the browser talks to S3 directly, no login token there)
+// 2b) storageType "local" (your laptop): POST multipart { key: objectKey, file } to
+//     /api/v1/s3/documents/local-upload  -> { url }
+// 3) send the file address as "attachmentUrl" in POST /api/v1/leaves
+// Limits (backend): PDF, PNG or JPG, smaller than 5 MB.
+export const uploadLeaveAttachment = async (file) => {
+  const presign = await request(ENDPOINTS.documentPresign, {
+    method: "POST",
+    body: JSON.stringify({
+      fileName: file.name,
+      contentType: file.type,
+      fileSizeBytes: file.size,
+      employeeId: Number(getEmployeeId()),
+    }),
+  });
+  const uploadUrl = presign?.uploadUrl ?? presign?.presignedUrl ?? presign?.url; // (names)
+  const fileUrl = presign?.fileUrl ?? presign?.publicUrl ?? presign?.objectKey; // (names)
+  if (!uploadUrl || !fileUrl) throw new Error("The server did not give an upload address. Please try again.");
+
+  // local development: the backend keeps the file on its own disk
+  if (String(presign?.storageType).toLowerCase() === "local") {
+    const form = new FormData();
+    form.append("key", presign.objectKey);
+    form.append("file", file);
+    const saved = await request(ENDPOINTS.documentLocalUpload, { method: "POST", body: form });
+    return saved?.url || fileUrl;
+  }
+
+  let res;
+  try {
+    res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+  } catch {
+    throw new Error("Could not upload the file. Check your internet and try again.");
+  }
+  if (!res.ok) throw new Error(`File upload failed (${res.status}). Please try again.`);
+  return fileUrl;
+};
+
+// GET /api/v1/leaves/{id}/attachment -> { url }
+// A short-lived link (15 minutes). Only the employee, their manager and HR can open it.
+export const getLeaveAttachmentUrl = async (id) => {
+  const d = await request(ENDPOINTS.leaveAttachment(id));
+  if (!d?.url) throw new Error("No attachment found for this request.");
+  return d.url;
+};
+
 // POST /api/v1/leaves   (JSON)
 //   { employeeId, leaveType, startDate, endDate, reason, attachmentUrl }
-// NOTE: Naresh's API takes only a text "attachmentUrl", there is no file upload yet.
-// The file chosen in the form is checked but NOT sent until Naresh gives an upload API.
-export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason }) =>
-  request(ENDPOINTS.leaves, {
+// The chosen file is uploaded first; its address goes into attachmentUrl.
+// If the leave type needs a certificate and none is sent, the backend answers 400
+// "A medical certificate is required for this leave type" and the form shows it.
+export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason, attachment }) => {
+  const attachmentUrl = attachment ? await uploadLeaveAttachment(attachment) : "";
+  return request(ENDPOINTS.leaves, {
     method: "POST",
     body: JSON.stringify({
       employeeId: getEmployeeId(),
@@ -170,9 +222,10 @@ export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason }) =>
       startDate,
       endDate,
       reason: reason.trim(),
-      attachmentUrl: "",
+      attachmentUrl,
     }),
   });
+};
 
 const normalizeRequest = (r) => {
   const start = String(r.startDate || r.fromDate || "").slice(0, 10);
