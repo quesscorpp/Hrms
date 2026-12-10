@@ -33,7 +33,7 @@ export default function HolidayCalendarPage() {
     return () => { alive = false; };
   }, [year]);
 
-  const map = useMemo(() => Object.fromEntries(holidays.map((h) => [h.date, h.name])), [holidays]);
+  const map = useMemo(() => Object.fromEntries(holidays.map((h) => [h.date, h])), [holidays]);
   const first = new Date(year, month, 1).getDay();
   const total = new Date(year, month + 1, 0).getDate();
   const cells = [...Array(first).fill(null), ...Array.from({ length: total }, (_, i) => i + 1)];
@@ -60,19 +60,27 @@ export default function HolidayCalendarPage() {
           {cells.map((d, i) => {
             if (!d) return <div key={i} />;
             const k = key(year, month, d);
-            const name = map[k];
+            const hol = map[k];
+            const name = hol?.name;
             return (
-              <div key={i} title={name || ""}
-                className={`flex min-h-14 flex-col rounded-lg border p-1.5 text-xs sm:min-h-20 sm:text-sm ${
-                  name ? "border-purple-500/40 bg-purple-500/15" : "border-white/10 bg-[#0b1020]"} ${k === todayKey ? "ring-2 ring-sky-500" : ""}`}>
+              // T-08: light blue holiday cell + hover tooltip (name and occasion)
+              <div key={i} title={hol ? `${hol.name}${hol.occasion ? " - " + hol.occasion : ""}` : ""}
+                className={`group relative flex min-h-14 flex-col rounded-lg border p-1.5 text-xs sm:min-h-20 sm:text-sm ${
+                  name ? "border-sky-300/60 bg-sky-300/20" : "border-white/10 bg-[#0b1020]"} ${k === todayKey ? "ring-2 ring-sky-500" : ""}`}>
                 <span className="text-slate-200">{d}</span>
-                {name && <span className="mt-auto hidden truncate text-[11px] text-purple-300 sm:block">{name}</span>}
+                {name && <span className="mt-auto hidden truncate text-[11px] text-sky-200 sm:block">{name}</span>}
+                {hol && (
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden w-max max-w-48 -translate-x-1/2 rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100 shadow-lg ring-1 ring-white/10 group-hover:block">
+                    <p className="font-semibold">{hol.name}</p>
+                    {hol.occasion && <p className="text-slate-400">{hol.occasion}</p>}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
         <p className="mt-3 flex items-center gap-2 text-xs text-slate-400">
-          <span className="inline-block h-3 w-3 rounded-full bg-purple-500" /> Company holiday
+          <span className="inline-block h-3 w-3 rounded-full bg-sky-300" /> Company holiday
         </p>
       </div>
 

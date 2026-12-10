@@ -231,7 +231,8 @@ export default function ApplyForLeave() {
         {/* dates */}
         <div>
           <label htmlFor="startDate" className="mb-1.5 block text-xs text-slate-400">Start date</label>
-          <input id="startDate" type="date" name="startDate" value={form.startDate} onChange={change} className={inputClass} />
+          {/* T-04: past dates cannot be picked for a new application */}
+          <input id="startDate" type="date" name="startDate" value={form.startDate} min={new Date().toLocaleDateString("en-CA")} onChange={change} className={inputClass} />
           <FieldError text={errors.startDate} />
         </div>
         <div>
@@ -241,7 +242,7 @@ export default function ApplyForLeave() {
             type="date"
             name="endDate"
             value={form.endDate}
-            min={form.startDate || undefined}
+            min={form.startDate || new Date().toLocaleDateString("en-CA")}
             onChange={change}
             className={inputClass}
           />
