@@ -76,6 +76,7 @@ public class AttendanceController {
                 att.getWorkingMinutes(),
                 att.getStatus(),
                 att.getIsLate(),
+                att.getLateMinutes(),
                 att.getIsEarlyExit()
         );
     }
@@ -153,9 +154,16 @@ public class AttendanceController {
 
             body.put("status", att.getStatus());
 
+            // Combined conflict resolution:
+            // Preserve workingMinutes and include lateMinutes.
             body.put("workingMinutes",
                     att.getWorkingMinutes() != null
                             ? att.getWorkingMinutes()
+                            : 0L);
+
+            body.put("lateMinutes",
+                    att.getLateMinutes() != null
+                            ? att.getLateMinutes()
                             : 0L);
 
         } else {
@@ -247,7 +255,10 @@ public class AttendanceController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "Clocked in successfully at " + now,
                 "checkInTime", now.toString(),
-                "status", saved.getStatus()
+                "status", saved.getStatus(),
+                "lateMinutes", saved.getLateMinutes() != null
+                        ? saved.getLateMinutes()
+                        : 0L
         ));
     }
 
@@ -306,6 +317,8 @@ public class AttendanceController {
 
         Attendance saved = attendanceRepository.save(attendance);
 
+        // Combined conflict resolution:
+        // Preserve workingMinutes and status, and include lateMinutes.
         return ResponseEntity.ok(Map.of(
                 "message", "Clocked out successfully at " + now,
                 "checkOutTime", now.toString(),
@@ -313,7 +326,11 @@ public class AttendanceController {
                 saved.getWorkingMinutes() != null
                         ? saved.getWorkingMinutes()
                         : 0L,
-                "status", saved.getStatus()
+                "status", saved.getStatus(),
+                "lateMinutes",
+                saved.getLateMinutes() != null
+                        ? saved.getLateMinutes()
+                        : 0L
         ));
     }
 
