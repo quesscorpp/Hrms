@@ -1,7 +1,7 @@
 
 -- ============================================================
 -- V-42: Employee, Shift, Attendance, Leave Policy and Balances
--- Flyway Migration: V8
+-- Flyway Migration: V11
 -- PostgreSQL
 -- Idempotent schema setup for existing Neon and new staging DB
 -- ============================================================
