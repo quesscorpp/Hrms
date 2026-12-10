@@ -38,10 +38,10 @@ public class AttendanceAggregationService {
         this.calculationService = calculationService;
     }
 
-    // Runs daily at 23:30 IST to finalize daily statuses
-    @Scheduled(cron = "0 30 23 * * *", zone = "Asia/Kolkata")
+    // Runs daily at 02:00 AM IST to finalize previous day's daily attendance statuses
+    @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Kolkata")
     public void runDailyAggregationJob() {
-        aggregateForDate(LocalDate.now());
+        aggregateForDate(LocalDate.now().minusDays(1));
     }
 
     @Transactional
@@ -120,6 +120,7 @@ public class AttendanceAggregationService {
             row.setAttendanceDate(date);
             row.setWorkingMinutes(0L);
             row.setIsLate(false);
+            row.setLateMinutes(0L);
             row.setIsEarlyExit(false);
             row.setStatus(resolvedStatus);
             attendanceRepository.save(row);

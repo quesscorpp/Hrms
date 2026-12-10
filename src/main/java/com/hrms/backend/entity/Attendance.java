@@ -42,6 +42,9 @@ public class Attendance {
     @Column(name = "working_minutes")
     private Long workingMinutes = 0L;
 
+    @Column(name = "late_minutes")
+    private Long lateMinutes = 0L;
+
     @Column(name = "is_late")
     private Boolean isLate = false;
 
@@ -67,6 +70,8 @@ public class Attendance {
     public void setCheckOutTime(LocalTime checkOutTime) { this.checkOutTime = checkOutTime; }
     public Long getWorkingMinutes() { return workingMinutes; }
     public void setWorkingMinutes(Long workingMinutes) { this.workingMinutes = workingMinutes; }
+    public Long getLateMinutes() { return lateMinutes; }
+    public void setLateMinutes(Long lateMinutes) { this.lateMinutes = lateMinutes; }
     public Boolean getIsLate() { return isLate; }
     public void setIsLate(Boolean isLate) { this.isLate = isLate; }
     public Boolean getIsEarlyExit() { return isEarlyExit; }
