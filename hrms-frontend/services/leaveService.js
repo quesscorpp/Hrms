@@ -157,12 +157,44 @@ export const getLeaveBalances = async () => {
   }));
 };
 
+// ---------- leave attachment (medical certificate) ----------
+// 1) POST /api/v1/s3/documents/presigned-url  { fileName, contentType, fileSizeBytes, employeeId }
+//        -> { uploadUrl, fileUrl, objectKey }
+// 2) PUT the raw file to uploadUrl (the browser talks to S3 directly, no login token there)
+// 3) send fileUrl as "attachmentUrl" in POST /api/v1/leaves
+// If Naresh renames uploadUrl / fileUrl, change ONLY the two lines marked (names).
+export const uploadLeaveAttachment = async (file) => {
+  const presign = await request(ENDPOINTS.documentPresign, {
+    method: "POST",
+    body: JSON.stringify({
+      fileName: file.name,
+      contentType: file.type,
+      fileSizeBytes: file.size,
+      employeeId: Number(getEmployeeId()),
+    }),
+  });
+  const uploadUrl = presign?.uploadUrl ?? presign?.presignedUrl ?? presign?.url; // (names)
+  const fileUrl = presign?.fileUrl ?? presign?.publicUrl ?? presign?.objectKey; // (names)
+  if (!uploadUrl || !fileUrl) throw new Error("The server did not give an upload address. Please try again.");
+
+  let res;
+  try {
+    res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+  } catch {
+    throw new Error("Could not upload the file. Check your internet and try again.");
+  }
+  if (!res.ok) throw new Error(`File upload failed (${res.status}). Please try again.`);
+  return fileUrl;
+};
+
 // POST /api/v1/leaves   (JSON)
 //   { employeeId, leaveType, startDate, endDate, reason, attachmentUrl }
-// NOTE: Naresh's API takes only a text "attachmentUrl", there is no file upload yet.
-// The file chosen in the form is checked but NOT sent until Naresh gives an upload API.
-export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason }) =>
-  request(ENDPOINTS.leaves, {
+// The chosen file is uploaded first; its address goes into attachmentUrl.
+// If the leave type needs a certificate and none is sent, the backend answers 400
+// "A medical certificate is required for this leave type" and the form shows it.
+export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason, attachment }) => {
+  const attachmentUrl = attachment ? await uploadLeaveAttachment(attachment) : "";
+  return request(ENDPOINTS.leaves, {
     method: "POST",
     body: JSON.stringify({
       employeeId: getEmployeeId(),
@@ -170,9 +202,10 @@ export const applyLeave = async ({ leaveTypeId, startDate, endDate, reason }) =>
       startDate,
       endDate,
       reason: reason.trim(),
-      attachmentUrl: "",
+      attachmentUrl,
     }),
   });
+};
 
 const normalizeRequest = (r) => {
   const start = String(r.startDate || r.fromDate || "").slice(0, 10);

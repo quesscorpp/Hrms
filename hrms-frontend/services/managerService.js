@@ -124,23 +124,35 @@ const fetchTeamLeaves = () => {
 
 export const getTeamLeaveRequests = () => fetchTeamLeaves();
 
-// Naresh has no "my team" API yet, so the team strip is built from the people who
-// appear in the requests. (ASK NARESH for GET /manager/team and put it here.)
+// GET /api/v1/manager/team  -> [{ id, employeeCode, name, department, designation }]
+// Only the logged-in manager's direct reports. If the backend does not have this API
+// (404) or fails, the strip is built from the people in the leave requests instead.
 export const getManagerTeam = async () => {
-  const requests = await fetchTeamLeaves();
-  const seen = new Map();
-  for (const r of requests) {
-    if (r.employeeId !== undefined && r.employeeId !== null && !seen.has(r.employeeId)) {
-      seen.set(r.employeeId, {
-        id: r.employeeId,
-        name: r.employeeName,
-        code: r.employeeCode,
-        department: r.department,
-        designation: "",
-      });
+  try {
+    const data = await request(ENDPOINTS.managerTeam);
+    return toArray(data, "team", "employees").map((e) => ({
+      id: e.id,
+      name: e.name || e.fullName || [e.firstName, e.lastName].filter(Boolean).join(" "),
+      code: e.employeeCode || e.code || "",
+      department: typeof e.department === "object" ? e.department?.name || "" : e.department || "",
+      designation: typeof e.designation === "object" ? e.designation?.name || "" : e.designation || "",
+    }));
+  } catch {
+    const requests = await fetchTeamLeaves();
+    const seen = new Map();
+    for (const r of requests) {
+      if (r.employeeId !== undefined && r.employeeId !== null && !seen.has(r.employeeId)) {
+        seen.set(r.employeeId, {
+          id: r.employeeId,
+          name: r.employeeName,
+          code: r.employeeCode,
+          department: r.department,
+          designation: "",
+        });
+      }
     }
+    return [...seen.values()];
   }
-  return [...seen.values()];
 };
 
 // POST /api/v1/leaves/{id}/approve   body: { comment }
