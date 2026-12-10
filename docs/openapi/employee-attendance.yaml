@@ -1,0 +1,637 @@
+openapi: 3.0.3
+info:
+  title: HRMS - Employee and Attendance API
+  version: 1.0.0
+  description: |
+    S-FE2 (Srilekha): the contract between the Next.js frontend and the Spring Boot backend
+    for the Employee and Attendance endpoints. Written from the real controllers.
+
+    **Authentication.** Every endpoint needs `Authorization: Bearer <JWT>` (token from
+    `POST /api/v1/auth/login`). Missing or expired token gives 401 (answered by the security
+    filter, not by the exception handler, so this body may be empty).
+
+    **Errors (T-FE1 / T-FE2).** Every error answer from a controller has the same shape,
+    `ApiError`. The frontend shows `message` in a toast and puts `details[field]` under the
+    matching form field. `errors` is an old alias of `details`.
+
+    **Success answers.** The schemas below are the payload. When the backend switch
+    `hrms.api.wrap-success=true` is on, the same payload arrives inside
+    `{ "success": true, "data": <payload>, "timestamp": "..." }`. The frontend `request()`
+    helper accepts both forms.
+
+    **Masking (S-FE1).** `HR_ADMIN` and `SUPER_ADMIN` get real values. Everybody else gets
+    masked values for PAN, Aadhaar, UAN, PF, ESI, bank account and IFSC (`masked: true`),
+    except for their own record. A masked value sent back in an update is ignored.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: Employees
+  - name: Attendance
+
+paths:
+  /api/v1/employees:
+    get:
+      tags: [Employees]
+      summary: List / search employees
+      description: Roles HR_ADMIN, FINANCE_ADMIN, MANAGER, SUPER_ADMIN. MANAGER and FINANCE_ADMIN receive masked rows.
+      parameters:
+        - name: department
+          in: query
+          schema: { type: string }
+          description: Exact department name, case-insensitive.
+        - name: status
+          in: query
+          schema: { type: string, example: ACTIVE }
+        - name: search
+          in: query
+          schema: { type: string }
+          description: Matches first name, last name, employee code, e-mail, department or designation.
+      responses:
+        '200':
+          description: Employees
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Employee' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Employees]
+      summary: Create an employee
+      description: Roles HR_ADMIN, SUPER_ADMIN. `employeeCode` is generated (EMP001...) when left empty. Status defaults to ACTIVE.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeInput' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/employees/me:
+    get:
+      tags: [Employees]
+      summary: Own employee record (never masked)
+      responses:
+        '200':
+          description: Own record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Employees]
+      summary: Update own profile (self-service fields)
+      description: |
+        Same as `PUT /api/v1/employees/me/profile`. Only these fields are applied:
+        phone, address, emergencyContactName, emergencyContactPhone, emergencyContactRelation,
+        bankName, accountHolderName, bankAccountNumber (also accepted as `accountNumber`), ifscCode.
+        Fields that are null or masked are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SelfProfileInput' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/employees/me/profile:
+    put:
+      tags: [Employees]
+      summary: Update own profile (alias of PUT /api/v1/employees/me)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SelfProfileInput' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/employees/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Employees]
+      summary: Get one employee
+      description: |
+        HR_ADMIN, SUPER_ADMIN: full values. FINANCE_ADMIN, MANAGER: any employee, masked.
+        Other roles: only their own record (403 for anybody else).
+      responses:
+        '200':
+          description: Employee
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Employees]
+      summary: Update an employee
+      description: |
+        HR_ADMIN and SUPER_ADMIN may change every field. Any other user may only update their
+        own record, and then only the self-service fields (see PUT /me). Only fields that are
+        present (not null) are changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeInput' }
+      responses:
+        '200':
+          description: Updated record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Employee' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/employees/{id}/audit-logs:
+    get:
+      tags: [Employees]
+      summary: Audit trail of one employee
+      description: Roles HR_ADMIN, SUPER_ADMIN.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditLog' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/employees/{id}/assign-shift:
+    post:
+      tags: [Employees]
+      summary: Assign a shift to an employee
+      description: Roles HR_ADMIN, SUPER_ADMIN.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shiftId]
+              properties:
+                shiftId: { type: integer, format: int64, example: 2 }
+      responses:
+        '200':
+          description: Assigned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Shift assigned successfully }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/attendance/today/{employeeId}:
+    get:
+      tags: [Attendance]
+      summary: Today's clock-in status of one employee
+      description: Always 200. When there is no record yet, `status` is NOT_CHECKED_IN.
+      parameters:
+        - name: employeeId
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TodayStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/attendance/check-in:
+    post:
+      tags: [Attendance]
+      summary: Clock in (now)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeIdBody' }
+      responses:
+        '201':
+          description: Clocked in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckInResult' }
+        '400':
+          description: employeeId missing, or "Already checked in today"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/attendance/check-out:
+    post:
+      tags: [Attendance]
+      summary: Clock out (now)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmployeeIdBody' }
+      responses:
+        '200':
+          description: Clocked out
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckOutResult' }
+        '400':
+          description: employeeId missing, "Cannot clock out without clocking in first", or "Already clocked out today"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/attendance/daily/{date}:
+    get:
+      tags: [Attendance]
+      summary: All attendance rows of one day
+      description: An EMPLOYEE only receives their own row.
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema: { type: string, format: date, example: '2026-12-10' }
+      responses:
+        '200':
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DailyAttendance' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/attendance/history:
+    get:
+      tags: [Attendance]
+      summary: Attendance rows for a date range
+      description: Defaults to the first day of this month until today. An EMPLOYEE only receives their own rows.
+      parameters:
+        - name: startDate
+          in: query
+          schema: { type: string, format: date }
+        - name: endDate
+          in: query
+          schema: { type: string, format: date }
+        - name: department
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema:
+            type: string
+            example: PRESENT
+      responses:
+        '200':
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DailyAttendance' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/v1/attendance/aggregate:
+    post:
+      tags: [Attendance]
+      summary: Run the daily aggregation
+      description: Roles HR_ADMIN, SUPER_ADMIN. `date` defaults to today.
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200': { $ref: '#/components/responses/AggregationResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/attendance/aggregate/{date}:
+    post:
+      tags: [Attendance]
+      summary: Run the daily aggregation for a date in the path
+      description: Roles HR_ADMIN, SUPER_ADMIN.
+      parameters:
+        - name: date
+          in: path
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200': { $ref: '#/components/responses/AggregationResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    ValidationError:
+      description: Validation failed (400). `details` holds one list of messages per field.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            success: false
+            message: Validation failed
+            errorCode: VALIDATION_FAILED
+            details:
+              panNumber: [Invalid PAN format]
+              phone: [Enter a valid 10-digit Indian mobile number]
+            timestamp: '2026-12-10T09:30:00+05:30'
+    Unauthorized:
+      description: Token missing, invalid or expired (401). Sent by the security filter; the body may be empty.
+    Forbidden:
+      description: Role not allowed (403)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            success: false
+            message: You do not have permission to perform this action
+            errorCode: FORBIDDEN
+            details: {}
+            timestamp: '2026-12-10T09:30:00+05:30'
+    NotFound:
+      description: Record not found (404)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+          example:
+            success: false
+            message: Employee not found
+            errorCode: RESOURCE_NOT_FOUND
+            details: {}
+            timestamp: '2026-12-10T09:30:00+05:30'
+    AggregationResult:
+      description: Counters of the aggregation run (free-form object, keys may grow)
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+
+  schemas:
+    ApiError:
+      type: object
+      description: Standard error body (T-FE1 / T-FE2). The same shape for 400, 403, 404, 405, 409 and 500.
+      required: [success, message, timestamp]
+      properties:
+        success: { type: boolean, enum: [false] }
+        message: { type: string, description: Text for the toast, example: Validation failed }
+        errorCode:
+          type: string
+          description: Machine readable code, for example VALIDATION_FAILED, RESOURCE_NOT_FOUND, FORBIDDEN, BAD_REQUEST, INTERNAL_ERROR, or a payroll code
+        details:
+          type: object
+          description: Field name to list of problems
+          additionalProperties:
+            type: array
+            items: { type: string }
+        errors:
+          type: object
+          deprecated: true
+          description: Old name of `details`, same content
+          additionalProperties:
+            type: array
+            items: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    ApiSuccess:
+      type: object
+      description: Envelope used when hrms.api.wrap-success=true
+      required: [success, data, timestamp]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data: { description: The payload documented on the endpoint }
+        message: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    Employee:
+      type: object
+      description: EmployeeDTO. Sensitive fields are masked when `masked` is true.
+      properties:
+        id: { type: integer, format: int64 }
+        employeeCode: { type: string, example: EMP001 }
+        firstName: { type: string }
+        lastName: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string, example: '9876543210' }
+        dateOfBirth: { type: string, format: date, nullable: true }
+        gender: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        emergencyContactName: { type: string, nullable: true }
+        emergencyContactPhone: { type: string, nullable: true }
+        emergencyContactRelation: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        designation: { type: string, nullable: true }
+        status: { type: string, example: ACTIVE }
+        joiningDate: { type: string, format: date, nullable: true }
+        employmentType: { type: string, nullable: true }
+        reportingManager: { type: string, nullable: true }
+        state: { type: string, nullable: true }
+        panNumber: { type: string, nullable: true, description: 'Masked example XXXXXX234F' }
+        aadhaarNumber: { type: string, nullable: true, description: 'Masked example XXXX-XXXX-1234' }
+        uanNumber: { type: string, nullable: true }
+        pfNumber: { type: string, nullable: true }
+        esiNumber: { type: string, nullable: true }
+        bankName: { type: string, nullable: true }
+        accountHolderName: { type: string, nullable: true }
+        bankAccountNumber: { type: string, nullable: true, description: Masked to the last 4 characters for non-HR }
+        accountNumber:
+          type: string
+          nullable: true
+          deprecated: true
+          description: Old JSON name of bankAccountNumber, same value, kept for the current frontend
+        ifscCode: { type: string, nullable: true }
+        resumeS3Url: { type: string, nullable: true }
+        organization:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+        shift:
+          type: object
+          nullable: true
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+            startTime: { type: string, example: '09:00:00' }
+            endTime: { type: string, example: '18:00:00' }
+        masked: { type: boolean, description: true when the sensitive fields above are masked }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    EmployeeInput:
+      type: object
+      description: |
+        Create / admin update body. Required on create: firstName, lastName, email.
+        Update changes only the fields that are sent.
+      properties:
+        employeeCode: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string, format: email, description: Must look like name@domain.tld }
+        phone: { type: string, pattern: '^[6-9][0-9]{9}$', description: 10-digit Indian mobile }
+        dateOfBirth: { type: string, format: date, description: Employee must be at least 18 years old }
+        gender: { type: string }
+        address: { type: string }
+        emergencyContactName: { type: string }
+        emergencyContactPhone: { type: string, pattern: '^[6-9][0-9]{9}$' }
+        emergencyContactRelation: { type: string }
+        department: { type: string }
+        designation: { type: string }
+        status: { type: string }
+        joiningDate: { type: string, format: date }
+        employmentType: { type: string }
+        reportingManager: { type: string }
+        state: { type: string }
+        panNumber: { type: string, pattern: '^[A-Z]{5}[0-9]{4}[A-Z]$', description: Stored in upper case }
+        aadhaarNumber: { type: string, pattern: '^[0-9]{12}$' }
+        uanNumber: { type: string, pattern: '^[0-9]{12}$' }
+        pfNumber: { type: string }
+        esiNumber: { type: string }
+        bankName: { type: string }
+        accountHolderName: { type: string }
+        bankAccountNumber: { type: string, description: Also accepted as `accountNumber` }
+        ifscCode: { type: string, pattern: '^[A-Z]{4}0[A-Z0-9]{6}$', description: Stored in upper case }
+        organization:
+          type: object
+          description: Only `id` is used. Default organization when left out.
+          properties:
+            id: { type: integer, format: int64 }
+
+    SelfProfileInput:
+      type: object
+      properties:
+        phone: { type: string, pattern: '^[6-9][0-9]{9}$' }
+        address: { type: string }
+        emergencyContactName: { type: string }
+        emergencyContactPhone: { type: string, pattern: '^[6-9][0-9]{9}$' }
+        emergencyContactRelation: { type: string }
+        bankName: { type: string }
+        accountHolderName: { type: string }
+        bankAccountNumber: { type: string, description: Also accepted as `accountNumber` }
+        ifscCode: { type: string, pattern: '^[A-Z]{4}0[A-Z0-9]{6}$' }
+
+    AuditLog:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        action: { type: string, example: EMPLOYEE_UPDATED }
+        entityType: { type: string, example: Employee }
+        entityId: { type: integer, format: int64 }
+        performedBy: { type: string }
+        details: { type: string }
+        previousValue: { type: string }
+        newValue: { type: string }
+        timestamp: { type: string, format: date-time }
+
+    EmployeeIdBody:
+      type: object
+      required: [employeeId]
+      properties:
+        employeeId: { type: integer, format: int64, example: 5 }
+
+    TodayStatus:
+      type: object
+      properties:
+        checkedIn: { type: boolean }
+        checkedOut: { type: boolean }
+        checkInTime: { type: string, nullable: true, example: '09:05:12' }
+        checkOutTime: { type: string, nullable: true }
+        status: { type: string, example: NOT_CHECKED_IN }
+        workingMinutes: { type: integer, format: int64 }
+
+    CheckInResult:
+      type: object
+      properties:
+        message: { type: string, example: Clocked in successfully at 09:05:12 }
+        checkInTime: { type: string, example: '09:05:12' }
+        status: { type: string }
+
+    CheckOutResult:
+      type: object
+      properties:
+        message: { type: string, example: Clocked out successfully at 18:01:00 }
+        checkOutTime: { type: string }
+        workingMinutes: { type: integer, format: int64 }
+        status: { type: string }
+
+    DailyAttendance:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        employeeId: { type: integer, format: int64 }
+        employeeCode: { type: string }
+        employeeName: { type: string }
+        departmentName: { type: string }
+        department: { type: string, description: Same value as departmentName }
+        attendanceDate: { type: string, format: date }
+        date: { type: string, format: date, description: Same value as attendanceDate }
+        checkInTime: { type: string, nullable: true, example: '09:05:12' }
+        checkIn: { type: string, nullable: true, description: Same value as checkInTime }
+        checkOutTime: { type: string, nullable: true }
+        checkOut: { type: string, nullable: true, description: Same value as checkOutTime }
+        workingMinutes: { type: integer, format: int64, nullable: true }
+        workingHours: { type: string, example: 8h 56m }
+        status: { type: string, example: PRESENT }
+        isLate: { type: boolean }
+        isEarlyExit: { type: boolean }

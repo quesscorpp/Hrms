@@ -1,4 +1,5 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+// S-FE1 (Srilekha): one shared base URL (default http://localhost:8080) and the envelope helper
+import { API_URL, unwrapEnvelope } from "./api";
 
 export const loginUser = async (loginData) => {
   const response = await fetch(
@@ -12,11 +13,12 @@ export const loginUser = async (loginData) => {
     }
   );
 
-  const data = await response.json();
+  const body = await response.json();
+  const data = unwrapEnvelope(body); // T-FE2: accepts { success, data } as well as the plain body
 
   if (!response.ok) {
     throw new Error(
-      data.message || "Invalid email or password"
+      body.message || data.message || "Invalid email or password"
     );
   }
 

@@ -5,6 +5,7 @@ import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Organization;
 import com.hrms.backend.exception.FieldValidationException;
+import com.hrms.backend.mapper.MaskingUtil; // S-FE1 (Srilekha)
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.OrganizationRepository;
@@ -98,6 +99,8 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee existing = employeeRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found: " + id));
 
+        // S-FE1 (Srilekha): ignore masked placeholders (XXXX..., ***) sent back by the UI so they never overwrite real data
+        MaskingUtil.stripMaskedFields(updates);
         normalizeOptionalFields(updates);
         validateEmployeeFields(updates, false);
 
@@ -153,6 +156,8 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee existing = employeeRepository.findFirstByEmailIgnoreCase(email)
                 .orElseThrow(() -> new IllegalArgumentException("Employee profile not found for " + email));
 
+        // S-FE1 (Srilekha): ignore masked placeholders (XXXX..., ***) sent back by the UI so they never overwrite real data
+        MaskingUtil.stripMaskedFields(updates);
         normalizeOptionalFields(updates);
         validateSelfUpdateFields(updates);
 

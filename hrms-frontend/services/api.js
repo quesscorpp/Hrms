@@ -1,4 +1,4 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"; // S-FE1 (Srilekha): backend runs on 8080 (was 8081)
 
 const getToken = () =>
   typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -15,12 +15,22 @@ const parseError = async (response) => {
   const text = await response.text();
   try {
     const data = JSON.parse(text);
-    const details = data.errors ? Object.values(data.errors).flat().join(", ") : "";
+    // S-FE1/T-FE2: new backend error envelope has `details`; older bodies have `errors`
+    const fieldErrors = data.details && Object.keys(data.details).length ? data.details : data.errors;
+    const details = fieldErrors ? Object.values(fieldErrors).flat().join(", ") : "";
     return data.message || details || data.error || `Request failed (${response.status})`;
   } catch {
     return text || `Request failed (${response.status})`;
   }
 };
+
+// T-FE2 (Tintu) / S-FE1: the backend may answer { success: true, data: ..., timestamp }.
+// Give callers the payload only, so no page has to change. Plain bodies pass through.
+export const unwrapEnvelope = (body) =>
+  body && typeof body === "object" && !Array.isArray(body) &&
+  typeof body.success === "boolean" && "data" in body
+    ? body.data
+    : body;
 
 export const request = async (path, options = {}) => {
   const token = getToken();
@@ -45,7 +55,7 @@ export const request = async (path, options = {}) => {
   if (!response.ok) throw new Error(await parseError(response));
 
   try {
-    return await response.json();
+    return unwrapEnvelope(await response.json());
   } catch {
     return {};
   }
