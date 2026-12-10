@@ -3,12 +3,17 @@ package com.hrms.backend.service;
 import com.hrms.backend.audit.Audit;
 import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.LeaveBalance;
+import com.hrms.backend.entity.LeavePolicy;
 import com.hrms.backend.entity.Organization;
 import com.hrms.backend.exception.FieldValidationException;
 import com.hrms.backend.mapper.MaskingUtil; // S-FE1 (Srilekha)
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.LeaveBalanceRepository;
+import com.hrms.backend.repository.LeavePolicyRepository;
 import com.hrms.backend.repository.OrganizationRepository;
+import com.hrms.backend.security.SensitiveDataEncryptor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -32,14 +37,20 @@ public class EmployeeServiceImpl implements EmployeeService {
     private final EmployeeRepository employeeRepository;
     private final OrganizationRepository organizationRepository;
     private final AuditLogRepository auditLogRepository;
+    private final LeavePolicyRepository leavePolicyRepository;
+    private final LeaveBalanceRepository leaveBalanceRepository;
 
     public EmployeeServiceImpl(
             EmployeeRepository employeeRepository,
             OrganizationRepository organizationRepository,
-            AuditLogRepository auditLogRepository) {
+            AuditLogRepository auditLogRepository,
+            LeavePolicyRepository leavePolicyRepository,
+            LeaveBalanceRepository leaveBalanceRepository) {
         this.employeeRepository = employeeRepository;
         this.organizationRepository = organizationRepository;
         this.auditLogRepository = auditLogRepository;
+        this.leavePolicyRepository = leavePolicyRepository;
+        this.leaveBalanceRepository = leaveBalanceRepository;
     }
 
     @Override
@@ -57,8 +68,46 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
 
         Employee saved = employeeRepository.save(employee);
+        seedDefaultLeaveBalances(saved);
         recordAudit("EMPLOYEE_CREATED", saved.getId(), "Created employee " + saved.getEmployeeCode(), null, snapshot(saved));
         return saved;
+    }
+
+    private void seedDefaultLeaveBalances(Employee employee) {
+        if (employee == null || employee.getId() == null) {
+            return;
+        }
+        int currentYear = LocalDate.now().getYear();
+        List<LeavePolicy> policies = leavePolicyRepository.findAll();
+
+        if (!policies.isEmpty()) {
+            for (LeavePolicy policy : policies) {
+                if (policy.getLeaveType() == null || policy.getLeaveType().isBlank()) {
+                    continue;
+                }
+                double quota = policy.getAnnualQuota() != null ? Math.max(0.0, policy.getAnnualQuota().doubleValue()) : 0.0;
+                createBalanceIfMissing(employee.getId(), policy.getLeaveType().trim().toUpperCase(Locale.ROOT), currentYear, quota);
+            }
+            return;
+        }
+
+        createBalanceIfMissing(employee.getId(), "CASUAL", currentYear, 12.0);
+        createBalanceIfMissing(employee.getId(), "SICK", currentYear, 10.0);
+        createBalanceIfMissing(employee.getId(), "EARNED", currentYear, 15.0);
+    }
+
+    private void createBalanceIfMissing(Long employeeId, String leaveType, int year, double quota) {
+        if (leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(employeeId, leaveType, year).isPresent()) {
+            return;
+        }
+        LeaveBalance balance = new LeaveBalance();
+        balance.setEmployeeId(employeeId);
+        balance.setLeaveType(leaveType);
+        balance.setYear(year);
+        balance.setTotalAllocated(quota);
+        balance.setUsedLeaves(0.0);
+        balance.setRemainingBalance(quota);
+        leaveBalanceRepository.save(balance);
     }
 
     @Override
@@ -163,7 +212,6 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         String before = snapshot(existing);
 
-        // Self-service editable fields only (T-42)
         if (updates.getPhone() != null) existing.setPhone(updates.getPhone());
         if (updates.getAddress() != null) existing.setAddress(updates.getAddress());
         if (updates.getEmergencyContactName() != null) existing.setEmergencyContactName(updates.getEmergencyContactName());
@@ -329,7 +377,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 "code=%s,name=%s %s,email=%s,phone=%s,dept=%s,desig=%s,status=%s,pan=%s,uan=%s,bank=%s/%s",
                 safe(e.getEmployeeCode()), safe(e.getFirstName()), safe(e.getLastName()),
                 safe(e.getEmail()), safe(e.getPhone()), safe(e.getDepartment()),
-                safe(e.getDesignation()), safe(e.getStatus()), safe(e.getPanNumber()),
+                safe(e.getDesignation()), safe(e.getStatus()), SensitiveDataEncryptor.mask(e.getPanNumber()),
                 safe(e.getUanNumber()), safe(e.getBankName()), safe(e.getIfscCode())
         );
     }

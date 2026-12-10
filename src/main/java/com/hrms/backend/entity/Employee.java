@@ -4,6 +4,10 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hrms.backend.audit.Audit;
+import com.hrms.backend.security.SensitiveDataEncryptor;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import jakarta.persistence.*;
 
 import java.time.LocalDate;
@@ -12,6 +16,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "employees")
 @Audit(entityType = "Employee")
+@EntityListeners(AuditingEntityListener.class)
 public class Employee {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -65,6 +70,7 @@ public class Employee {
     private String state;
 
     // --- Statutory & Bank Details ---
+    @Convert(converter = SensitiveDataEncryptor.class)
     @Column(name = "pan_number")
     private String panNumber;
 
@@ -88,6 +94,7 @@ public class Employee {
 
     @JsonProperty("accountNumber")
     @JsonAlias({"bankAccountNumber", "accountNumber"})
+    @Convert(converter = SensitiveDataEncryptor.class)
     @Column(name = "bank_account_number")
     private String bankAccountNumber;
 
@@ -106,9 +113,11 @@ public class Employee {
     @JoinColumn(name = "shift_id")
     private Shift shift;
 
-    @Column(name = "created_at")
+    @CreatedDate
+    @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
+    @LastModifiedDate
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
