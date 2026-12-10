@@ -1,9 +1,11 @@
 package com.hrms.backend.controller;
 
 import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.Organization;
 import com.hrms.backend.entity.Role;
 import com.hrms.backend.entity.User;
 import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.OrganizationRepository;
 import com.hrms.backend.repository.RoleRepository;
 import com.hrms.backend.repository.UserRepository;
 import com.hrms.backend.security.JwtUtil;
@@ -21,6 +23,8 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +43,7 @@ public class AuthController {
     private final RoleRepository roleRepository;
     private final EmailService emailService;
     private final EmployeeRepository employeeRepository;
+    private final OrganizationRepository organizationRepository;
 
     @Value("${app.frontend-url:http://localhost:3000}")
     private String frontendUrl;
@@ -50,7 +55,8 @@ public class AuthController {
     public AuthController(JwtUtil jwtUtil, UserRepository userRepository,
                           PasswordEncoder passwordEncoder, TokenBlacklistService tokenBlacklistService,
                           RoleRepository roleRepository, EmailService emailService,
-                          EmployeeRepository employeeRepository) {
+                          EmployeeRepository employeeRepository,
+                          OrganizationRepository organizationRepository) {
         this.jwtUtil = jwtUtil;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
@@ -58,6 +64,7 @@ public class AuthController {
         this.roleRepository = roleRepository;
         this.emailService = emailService;
         this.employeeRepository = employeeRepository;
+        this.organizationRepository = organizationRepository;
     }
 
     @PostMapping("/login")
@@ -77,6 +84,9 @@ public class AuthController {
                     .map(Employee::getId)
                     .orElse(null);
 
+            String companyName = user.getOrganization() != null ? user.getOrganization().getName() : null;
+            Long organizationId = user.getOrganization() != null ? user.getOrganization().getId() : null;
+
             response.put("token", token);
             response.put("role", roleName);
             response.put("employeeId", employeeId);
@@ -87,6 +97,8 @@ public class AuthController {
             userData.put("role", roleName);
             userData.put("fullName", user.getFullName());
             userData.put("employeeId", employeeId);
+            userData.put("companyName", companyName);
+            userData.put("organizationId", organizationId);
             response.put("user", userData);
 
             return ResponseEntity.ok(response);
@@ -100,26 +112,59 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity<?> signup(@RequestBody Map<String, String> userData) {
-        Map<String, String> response = new HashMap<>();
+        String email = userData.get("email") != null ? userData.get("email").trim() : "";
+        String password = userData.get("password") != null ? userData.get("password") : "";
+        String fullName = userData.get("fullName") != null ? userData.get("fullName").trim() : "";
+        String companyName = userData.get("companyName") != null ? userData.get("companyName").trim() : "";
 
-        if (userRepository.findByEmail(userData.get("email")).isPresent()) {
-            response.put("message", "Email already exists");
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+        Map<String, List<String>> fieldErrors = new LinkedHashMap<>();
+        if (email.isEmpty()) {
+            fieldErrors.put("email", List.of("Email is required"));
+        }
+        if (password.isEmpty()) {
+            fieldErrors.put("password", List.of("Password is required"));
+        }
+        if (companyName.isEmpty()) {
+            fieldErrors.put("companyName", List.of("Company name is required"));
+        }
+        if (!fieldErrors.isEmpty()) {
+            Map<String, Object> errorResponse = new LinkedHashMap<>();
+            errorResponse.put("message", "Validation failed");
+            errorResponse.put("errors", fieldErrors);
+            return ResponseEntity.badRequest().body(errorResponse);
         }
 
-        User newUser = new User();
-        newUser.setEmail(userData.get("email"));
-        newUser.setPassword(passwordEncoder.encode(userData.get("password")));
-        newUser.setFullName(userData.get("fullName"));
+        if (userRepository.findByEmail(email).isPresent()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Email already registered"));
+        }
 
-        String roleName = userData.getOrDefault("role", "EMPLOYEE");
-        Role role = roleRepository.findByName(roleName)
-                .orElseThrow(() -> new RuntimeException("Role not found in database: " + roleName));
+        Organization organization = organizationRepository.findByNameIgnoreCase(companyName)
+                .orElseGet(() -> {
+                    Organization created = new Organization();
+                    created.setName(companyName);
+                    created.setContactEmail(email);
+                    return organizationRepository.save(created);
+                });
+
+        User newUser = new User();
+        newUser.setEmail(email);
+        newUser.setPassword(passwordEncoder.encode(password));
+        newUser.setFullName(fullName);
+        newUser.setOrganization(organization);
+
+        // Public signup stays fixed to EMPLOYEE on the server (ignores any role sent in request body)
+        Role role = roleRepository.findByName("EMPLOYEE")
+                .orElseThrow(() -> new RuntimeException("Role not found in database: EMPLOYEE"));
         newUser.setRole(role);
 
         userRepository.save(newUser);
 
+        Map<String, Object> response = new LinkedHashMap<>();
         response.put("message", "User registered successfully");
+        response.put("role", role.getName());
+        response.put("companyName", organization.getName());
+        response.put("organizationId", organization.getId());
         return ResponseEntity.ok(response);
     }
 

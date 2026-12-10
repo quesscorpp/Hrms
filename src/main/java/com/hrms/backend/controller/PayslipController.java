@@ -52,6 +52,23 @@ public class PayslipController {
                 .body(content.getBytes(StandardCharsets.UTF_8));
     }
 
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> downloadPayslipPdf(
+            @PathVariable Long id,
+            Authentication authentication) {
+        Map<String, Object> detail = payslipService.getPayslipDetail(id, authentication);
+        byte[] pdfBytes = payslipService.generatePayslipPdf(id, authentication);
+
+        String empPart = String.valueOf(detail.get("employeeId")).replaceAll("[^a-zA-Z0-9_-]", "");
+        String monthPart = String.valueOf(detail.get("month")).replaceAll("[^a-zA-Z0-9_-]", "");
+        String filename = "payslip-" + empPart + "-" + monthPart + ".pdf";
+
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdfBytes);
+    }
+
     @GetMapping("/ytd")
     public ResponseEntity<?> getYtdSummary(
             @RequestParam(required = false) Long employeeId,
