@@ -112,3 +112,13 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "capacity_provider_strategy" {
+  description = "Capacity providers for the service, e.g. FARGATE and FARGATE_SPOT. Empty = plain launch_type FARGATE."
+  type = list(object({
+    capacity_provider = string
+    weight            = number
+    base              = optional(number, 0)
+  }))
+  default = []
+}

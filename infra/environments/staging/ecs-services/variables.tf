@@ -39,17 +39,17 @@ variable "image_tag" {
 
 variable "log_group_api" {
   type    = string
-  default = "/ecs/hrms-api"
+  default = "/ecs/hrms-staging-api"
 }
 
 variable "log_group_web" {
   type    = string
-  default = "/ecs/hrms-web"
+  default = "/ecs/hrms-staging-web"
 }
 
 variable "log_group_worker" {
   type    = string
-  default = "/ecs/hrms-worker"
+  default = "/ecs/hrms-staging-worker"
 }
 
 variable "api_cpu" {

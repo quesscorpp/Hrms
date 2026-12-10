@@ -78,6 +78,9 @@ module "api" {
   environment        = local.api_environment
   secrets            = local.app_secrets
   log_group_name     = var.log_group_api
+
+  cpu_architecture           = "ARM64"
+  capacity_provider_strategy = [{ capacity_provider = "FARGATE", weight = 1, base = 1 }]
 }
 
 module "web" {
@@ -96,6 +99,9 @@ module "web" {
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.web_desired_count
   log_group_name     = var.log_group_web
+
+  cpu_architecture           = "ARM64"
+  capacity_provider_strategy = [{ capacity_provider = "FARGATE_SPOT", weight = 1 }]
 }
 
 # Worker: ASSUMPTION - same settings as the API until Naresh says what it runs.
@@ -117,4 +123,7 @@ module "worker" {
   environment        = local.api_environment
   secrets            = local.app_secrets
   log_group_name     = var.log_group_worker
+
+  cpu_architecture           = "ARM64"
+  capacity_provider_strategy = [{ capacity_provider = "FARGATE", weight = 1, base = 1 }]
 }
