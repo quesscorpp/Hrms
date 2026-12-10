@@ -66,6 +66,7 @@ public class AttendanceController {
                 att.getWorkingMinutes(),
                 att.getStatus(),
                 att.getIsLate(),
+                att.getLateMinutes(),
                 att.getIsEarlyExit()
         );
     }
@@ -110,6 +111,7 @@ public class AttendanceController {
             body.put("checkOutTime", att.getCheckOutTime() != null ? att.getCheckOutTime().toString() : null);
             body.put("status", att.getStatus());
             body.put("workingMinutes", att.getWorkingMinutes() != null ? att.getWorkingMinutes() : 0L);
+            body.put("lateMinutes", att.getLateMinutes() != null ? att.getLateMinutes() : 0L);
         } else {
             body.put("checkedIn", false);
             body.put("checkedOut", false);
@@ -161,7 +163,8 @@ public class AttendanceController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "Clocked in successfully at " + now,
                 "checkInTime", now.toString(),
-                "status", saved.getStatus()
+                "status", saved.getStatus(),
+                "lateMinutes", saved.getLateMinutes() != null ? saved.getLateMinutes() : 0L
         ));
     }
 
@@ -194,7 +197,8 @@ public class AttendanceController {
                 "message", "Clocked out successfully at " + now,
                 "checkOutTime", now.toString(),
                 "workingMinutes", saved.getWorkingMinutes() != null ? saved.getWorkingMinutes() : 0L,
-                "status", saved.getStatus()
+                "status", saved.getStatus(),
+                "lateMinutes", saved.getLateMinutes() != null ? saved.getLateMinutes() : 0L
         ));
     }
 

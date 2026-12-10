@@ -16,12 +16,21 @@ public class DailyAttendanceResponse {
     private final String workingHours;
     private final String status;
     private final Boolean isLate;
+    private final Long lateMinutes;
     private final Boolean isEarlyExit;
 
     public DailyAttendanceResponse(Long id, Long employeeId, String employeeCode, String employeeName,
                                    String departmentName, LocalDate attendanceDate, LocalTime checkInTime,
                                    LocalTime checkOutTime, Long workingMinutes, String status,
                                    Boolean isLate, Boolean isEarlyExit) {
+        this(id, employeeId, employeeCode, employeeName, departmentName, attendanceDate, checkInTime,
+                checkOutTime, workingMinutes, status, isLate, 0L, isEarlyExit);
+    }
+
+    public DailyAttendanceResponse(Long id, Long employeeId, String employeeCode, String employeeName,
+                                   String departmentName, LocalDate attendanceDate, LocalTime checkInTime,
+                                   LocalTime checkOutTime, Long workingMinutes, String status,
+                                   Boolean isLate, Long lateMinutes, Boolean isEarlyExit) {
         this.id = id;
         this.employeeId = employeeId;
         this.employeeCode = employeeCode;
@@ -34,6 +43,7 @@ public class DailyAttendanceResponse {
         this.workingHours = formatMinutes(this.workingMinutes);
         this.status = status;
         this.isLate = isLate;
+        this.lateMinutes = lateMinutes != null ? lateMinutes : 0L;
         this.isEarlyExit = isEarlyExit;
     }
 
@@ -60,5 +70,6 @@ public class DailyAttendanceResponse {
     public String getWorkingHours() { return workingHours; }
     public String getStatus() { return status; }
     public Boolean getIsLate() { return isLate; }
+    public Long getLateMinutes() { return lateMinutes; }
     public Boolean getIsEarlyExit() { return isEarlyExit; }
 }
