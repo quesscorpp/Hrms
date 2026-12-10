@@ -64,12 +64,26 @@ resource "aws_iam_role_policy" "task_ses" {
   })
 }
 
-# Cluster. Container Insights stays off at first because it adds cost.
+# Cluster. Container Insights is on (R-5): CPU, memory and task metrics in CloudWatch.
 resource "aws_ecs_cluster" "this" {
   name = "hrms-${var.env}"
   setting {
     name  = "containerInsights"
-    value = "disabled"
+    value = "enabled"
   }
   tags = var.tags
+}
+
+# Fargate and Fargate Spot capacity providers (R-5).
+# The default strategy is plain Fargate. Services still use launch_type FARGATE
+# for now, so nothing changes for them. Spot gets mixed into services later.
+resource "aws_ecs_cluster_capacity_providers" "this" {
+  cluster_name       = aws_ecs_cluster.this.name
+  capacity_providers = ["FARGATE", "FARGATE_SPOT"]
+
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE"
+    base              = 1
+    weight            = 1
+  }
 }
