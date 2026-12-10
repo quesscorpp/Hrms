@@ -20,6 +20,7 @@ export const ENDPOINTS = {
   documentReupload: (id) => `/api/v1/documents/${id}/request-reupload`,
   // S-10 / T-40 leave attachment: ask the backend for an S3 upload address (Naresh)
   documentPresign: "/api/v1/s3/documents/presigned-url", // POST { fileName, contentType, fileSizeBytes, employeeId }
+  documentLocalUpload: "/api/v1/s3/documents/local-upload", // POST multipart { key, file }  (local dev only)
 
   // S-8 Shift Management        GET, POST  |  PUT, DELETE /shifts/{id}
   shifts: "/api/v1/shifts",
@@ -42,6 +43,7 @@ export const ENDPOINTS = {
   // S-11 Manager approvals      POST body { comment }
   leaveApprove: (id) => `/api/v1/leaves/${id}/approve`,
   leaveReject: (id) => `/api/v1/leaves/${id}/reject`,
+  leaveAttachment: (id) => `/api/v1/leaves/${id}/attachment`, // GET { url }  (short-lived link)
   managerTeam: "/api/v1/manager/team", // GET  [{ id, employeeCode, name, department, designation }]
 
   // S-12 Salary Structure

@@ -84,7 +84,7 @@ const normalizeRequest = (r) => {
     reason: r.reason || "",
     status: String(r.status || "PENDING").trim().toUpperCase(),
     appliedOn: String(r.appliedOn || r.appliedDate || r.createdAt || "").slice(0, 10),
-    attachmentName: r.attachmentName || "",
+    attachmentName: r.attachmentName || attachmentNameFromUrl(r.attachmentUrl),
     attachmentUrl: r.attachmentUrl || "",
     managerComment: r.managerComment || r.comment || r.remarks || "",
   };
@@ -95,6 +95,17 @@ const toArray = (data, ...keys) => {
   if (Array.isArray(data)) return data;
   for (const k of keys) if (Array.isArray(data?.[k])) return data[k];
   return Array.isArray(data?.content) ? data.content : [];
+};
+
+// ".../documents/emp-5/<uuid>_certificate.pdf?X-Amz..." -> "certificate.pdf"
+const attachmentNameFromUrl = (url) => {
+  if (!url) return "";
+  const last = String(url).split("?")[0].split("/").pop() || "";
+  try {
+    return decodeURIComponent(last).replace(/^[0-9a-f-]{36}_/i, "");
+  } catch {
+    return last;
+  }
 };
 
 const byNewest = (a, b) => b.appliedOn.localeCompare(a.appliedOn) || Number(b.id) - Number(a.id);

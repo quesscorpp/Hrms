@@ -159,10 +159,13 @@ export const getLeaveBalances = async () => {
 
 // ---------- leave attachment (medical certificate) ----------
 // 1) POST /api/v1/s3/documents/presigned-url  { fileName, contentType, fileSizeBytes, employeeId }
-//        -> { uploadUrl, fileUrl, objectKey }
-// 2) PUT the raw file to uploadUrl (the browser talks to S3 directly, no login token there)
-// 3) send fileUrl as "attachmentUrl" in POST /api/v1/leaves
-// If Naresh renames uploadUrl / fileUrl, change ONLY the two lines marked (names).
+//        -> { uploadUrl, fileUrl, objectKey, storageType, expiresInMinutes }
+// 2a) storageType "s3" (staging / production): PUT the raw file to uploadUrl
+//     (the browser talks to S3 directly, no login token there)
+// 2b) storageType "local" (your laptop): POST multipart { key: objectKey, file } to
+//     /api/v1/s3/documents/local-upload  -> { url }
+// 3) send the file address as "attachmentUrl" in POST /api/v1/leaves
+// Limits (backend): PDF, PNG or JPG, smaller than 5 MB.
 export const uploadLeaveAttachment = async (file) => {
   const presign = await request(ENDPOINTS.documentPresign, {
     method: "POST",
@@ -177,6 +180,15 @@ export const uploadLeaveAttachment = async (file) => {
   const fileUrl = presign?.fileUrl ?? presign?.publicUrl ?? presign?.objectKey; // (names)
   if (!uploadUrl || !fileUrl) throw new Error("The server did not give an upload address. Please try again.");
 
+  // local development: the backend keeps the file on its own disk
+  if (String(presign?.storageType).toLowerCase() === "local") {
+    const form = new FormData();
+    form.append("key", presign.objectKey);
+    form.append("file", file);
+    const saved = await request(ENDPOINTS.documentLocalUpload, { method: "POST", body: form });
+    return saved?.url || fileUrl;
+  }
+
   let res;
   try {
     res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
@@ -185,6 +197,14 @@ export const uploadLeaveAttachment = async (file) => {
   }
   if (!res.ok) throw new Error(`File upload failed (${res.status}). Please try again.`);
   return fileUrl;
+};
+
+// GET /api/v1/leaves/{id}/attachment -> { url }
+// A short-lived link (15 minutes). Only the employee, their manager and HR can open it.
+export const getLeaveAttachmentUrl = async (id) => {
+  const d = await request(ENDPOINTS.leaveAttachment(id));
+  if (!d?.url) throw new Error("No attachment found for this request.");
+  return d.url;
 };
 
 // POST /api/v1/leaves   (JSON)

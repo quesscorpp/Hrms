@@ -31,6 +31,7 @@ import {
   REQUEST_STATUSES,
   formatDate,
 } from "@/services/managerService";
+import { getLeaveAttachmentUrl } from "@/services/leaveService";
 
 const TABS = [
   { key: "PENDING", label: "Pending approvals" },
@@ -477,16 +478,27 @@ export default function ManagerApprovals() {
                 <Mail size={16} className="mt-0.5 shrink-0 text-slate-500" />
                 <span>{selected.reason || "No reason given"}</span>
               </p>
-              {selected.attachmentName && (
+              {selected.attachmentUrl && (
                 <p className="flex items-center gap-3 text-slate-300">
                   <Paperclip size={16} className="text-slate-500" />
-                  {selected.attachmentUrl ? (
-                    <a href={selected.attachmentUrl} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
-                      {selected.attachmentName}
-                    </a>
-                  ) : (
-                    selected.attachmentName
-                  )}
+                  <button
+                    type="button"
+                    className="text-sky-400 hover:underline"
+                    onClick={async () => {
+                      // open the tab first so the browser does not block the pop-up
+                      const tab = window.open("about:blank", "_blank");
+                      try {
+                        const url = await getLeaveAttachmentUrl(selected.id);
+                        if (tab) tab.location.href = url;
+                        else window.location.assign(url);
+                      } catch (err) {
+                        if (tab) tab.close();
+                        window.alert(err.message || "Could not open the attachment");
+                      }
+                    }}
+                  >
+                    {selected.attachmentName || "Open attachment"}
+                  </button>
                 </p>
               )}
               <p className="text-xs text-slate-500">Applied on {formatDate(selected.appliedOn)}</p>
