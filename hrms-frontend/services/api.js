@@ -1,3 +1,5 @@
+import { unwrapEnvelope } from "./features/utils/apiEnvelope"; // T-FE2
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
 
 const getToken = () =>
@@ -11,12 +13,17 @@ const sessionExpired = () => {
 };
 
 // Naresh's endpoints sometimes return plain text, sometimes JSON
+// T-FE1: the backend error body is { success:false, message, errorCode, details:{field:[..]}, errors, timestamp }.
 const parseError = async (response) => {
   const text = await response.text();
   try {
     const data = JSON.parse(text);
-    const details = data.errors ? Object.values(data.errors).flat().join(", ") : "";
-    return data.message || details || data.error || `Request failed (${response.status})`;
+    const fields = data.details && Object.keys(data.details).length ? data.details : data.errors;
+    const details = fields && typeof fields === "object" ? Object.values(fields).flat().join(", ") : "";
+    const main = data.message || data.error;
+    // field problems are added only for validation errors, so e.g. payroll errors get no stray employee id
+    if (main && details && data.errorCode === "VALIDATION_FAILED") return `${main}: ${details}`;
+    return main || details || `Request failed (${response.status})`;
   } catch {
     return text || `Request failed (${response.status})`;
   }
@@ -44,11 +51,13 @@ export const request = async (path, options = {}) => {
   if (response.status === 403) throw new Error("You do not have permission to do this.");
   if (!response.ok) throw new Error(await parseError(response));
 
+  let body;
   try {
-    return await response.json();
+    body = await response.json();
   } catch {
     return {};
   }
+  return unwrapEnvelope(body); // T-FE2: { success, data, ... } -> data. Plain answers pass through.
 };
 
 // <iframe>/<img> cannot send the login token, so download the file with
