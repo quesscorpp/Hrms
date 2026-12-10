@@ -53,3 +53,5 @@ src/main/resources/application-local.properties
 # Local SQLite DBs & scratch files
 data/
 Test-NetConnection
+
+.env
