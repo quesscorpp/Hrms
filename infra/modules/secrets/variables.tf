@@ -4,7 +4,7 @@ variable "env" {
 variable "secret_names" {
   description = "Secret shells to create. Values are set with the CLI, never in Terraform."
   type        = list(string)
-  default     = ["db-url", "db-username", "db-password", "jwt-secret", "redis-url"]
+  default     = ["db-url", "db-username", "db-password", "jwt-secret", "redis-url", "redis-auth-token"]
 }
 variable "execution_role_name" {
   description = "ECS execution role from R-4. Leave empty until it exists; the access policy is then skipped."
