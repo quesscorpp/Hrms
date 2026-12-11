@@ -131,7 +131,6 @@ public class EmployeeController {
     })
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
-    // S-FE1 (Srilekha): own record is never masked (assembler compares the e-mail)
     public ResponseEntity<?> getOwnProfile(Authentication authentication) {
         String email = authentication.getName();
         return employeeService.getEmployeeByEmail(email)
@@ -368,4 +367,22 @@ public class EmployeeController {
     }
 
     private boolean isAdminEditor(Authentication authentication) {
-        if (authentication == null) return false
+        if (authentication == null) return false;
+
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> role.equals("ROLE_HR_ADMIN")
+                        || role.equals("ROLE_SUPER_ADMIN"));
+    }
+
+    private boolean isPrivilegedViewer(Authentication authentication) {
+        if (authentication == null) return false;
+
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch(role -> role.equals("ROLE_HR_ADMIN")
+                        || role.equals("ROLE_SUPER_ADMIN")
+                        || role.equals("ROLE_FINANCE_ADMIN")
+                        || role.equals("ROLE_MANAGER"));
+    }
+}
