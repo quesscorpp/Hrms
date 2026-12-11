@@ -67,15 +67,30 @@ export const updateMyProfile = (_id, f) =>
 
 // ---------- T-44 Holidays ----------
 // GET /api/v1/holidays?year=2026  ->  [{ date: "2026-01-26", name: "Republic Day", type: "NATIONAL" }]
+// HR Admin / Super Admin may have no employee record (so the backend cannot guess their
+// organization). For them we send organizationId from the login. Normal employees never send it.
+const adminOrgQuery = () => {
+  try {
+    const user = JSON.parse(localStorage.getItem("user") || "{}");
+    const role = user.role && typeof user.role === "object" ? user.role.name : user.role;
+    const orgId = user.organizationId ?? user.organization?.id;
+    return ["HR_ADMIN", "SUPER_ADMIN"].includes(role) && orgId ? { organizationId: orgId } : {};
+  } catch {
+    return {};
+  }
+};
+
 export const getHolidays = async (year) => {
-  const data = await request(`${ENDPOINTS.holidays}?year=${year}`);
+  const query = new URLSearchParams({ year, ...adminOrgQuery() }).toString();
+  const data = await request(`${ENDPOINTS.holidays}?${query}`);
   const list = Array.isArray(data) ? data : data?.holidays || data?.content || [];
   return list
     .map((h) => ({
       id: h.id ?? `${h.date}-${h.name}`,
       date: String(h.date || h.holidayDate || "").slice(0, 10),
       name: h.name || h.title || h.description || "Holiday",
-      type: String(h.type || h.category || "").toUpperCase(),
+      // backend sends "occasion" (for example "National holiday")
+      type: String(h.occasion || h.type || h.category || ""),
     }))
     .filter((h) => h.date)
     .sort((a, b) => a.date.localeCompare(b.date));

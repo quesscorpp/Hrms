@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, LogIn, LogOut, RefreshCw } from "lucide-react";
 import Alert from "./common/Alert";
 import Button from "./common/Button";
-import InputField from "./common/InputField";
 import StatusBadge from "./common/StatusBadge";
 import {
   checkIn,
@@ -24,7 +23,6 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
   const [employeeId, setEmployeeId] = useState(
     suppliedEmployeeId ? String(suppliedEmployeeId) : ""
   );
-  const [idInput, setIdInput] = useState("");
   const [today, setToday] = useState(null);
   const [now, setNow] = useState(() => new Date());
   const [loading, setLoading] = useState(false);
@@ -46,11 +44,7 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
         const user = JSON.parse(localStorage.getItem("user") || "{}");
         const id = user.employeeId ?? user.employee?.id ?? "";
         if (id !== "") setEmployeeId(String(id));
-        else {
-          // Compatibility fallback for Tintu's earlier login implementation.
-          const storedId = localStorage.getItem("employeeId");
-          if (storedId) setEmployeeId(storedId);
-        }
+        // no stored-id fallback: an old id left in the browser caused "Employee not found"
       } catch {
         setError("Could not read the logged-in employee details. Please log in again.");
       }
@@ -113,18 +107,6 @@ useEffect(() => {
     loadToday();
   });
 }, [employeeId, loadToday]);
-  const saveEmployeeId = (event) => {
-    event.preventDefault();
-    const value = idInput.trim();
-    if (!/^\d+$/.test(value)) {
-      setError("Enter a valid numeric Employee ID.");
-      return;
-    }
-    localStorage.setItem("employeeId", value);
-    setError("");
-    setEmployeeId(value);
-  };
-
   const checkedIn = Boolean(today?.checkedIn || today?.checkInTime || today?.checkIn);
   const checkedOut = Boolean(today?.checkedOut || today?.checkOutTime || today?.checkOut);
   const completed = checkedIn && checkedOut;
@@ -192,14 +174,11 @@ useEffect(() => {
       </div>
 
       {!employeeId ? (
-        <form onSubmit={saveEmployeeId} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="w-full max-w-sm">
-            <InputField label="Employee ID" name="employeeId" value={idInput}
-              onChange={(event) => setIdInput(event.target.value)} placeholder="Enter your employee ID" />
-          </div>
-          <Button type="submit">Continue</Button>
-          {error && <p className="text-sm text-red-400">{error}</p>}
-        </form>
+        // The id always comes from the login. Nobody types it, so nobody can clock in as another person.
+        <p className="mt-4 rounded-xl bg-yellow-500/10 p-4 text-sm text-yellow-300">
+          Your login is not linked to an employee record, so you cannot check in yet. Ask HR to create your employee
+          record with the same email as your login, then log in again.
+        </p>
       ) : (
         <>
           {error && <div className="mt-4"><Alert type="error" message={error} /></div>}

@@ -1,15 +1,21 @@
 package com.hrms.backend.controller;
 
-import com.hrms.backend.dto.EmployeeDTO;            // S-FE1 (Srilekha)
+import com.hrms.backend.dto.EmployeeDTO;
 import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
-import com.hrms.backend.mapper.EmployeeDtoAssembler; // S-FE1 (Srilekha)
+import com.hrms.backend.mapper.EmployeeDtoAssembler;
 import com.hrms.backend.service.EmployeeService;
 import com.hrms.backend.service.ShiftService;
 
 import jakarta.validation.Valid;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.http.HttpStatus;
@@ -23,7 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-@Tag(name = "Employees", description = "Employee management APIs")
+@Tag(name = "Employees", description = "Employee onboarding, profile management, and shift assignment APIs")
 @RestController
 @RequestMapping("/api/v1/employees")
 @CrossOrigin(originPatterns = "*")
@@ -31,47 +37,100 @@ public class EmployeeController {
 
     private final EmployeeService employeeService;
     private final ShiftService shiftService;
-
-    // S-FE1 (Srilekha): turns Employee entities into EmployeeDTO and masks sensitive fields for non-HR viewers
     private final EmployeeDtoAssembler dtoAssembler;
 
     public EmployeeController(EmployeeService employeeService, ShiftService shiftService,
                               EmployeeDtoAssembler dtoAssembler) {
         this.employeeService = employeeService;
         this.shiftService = shiftService;
-        this.dtoAssembler = dtoAssembler; // S-FE1 (Srilekha)
+        this.dtoAssembler = dtoAssembler;
     }
 
-    @Operation(summary = "Create employee",
-            description = "Creates a new employee")
+    @Operation(
+            summary = "Create employee",
+            description = "Creates a new employee record with validated PAN, UAN, email, and 10-digit Indian mobile number"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "201",
+                    description = "Employee created successfully",
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = EmployeeDTO.class),
+                            examples = @ExampleObject(value = "{\"id\":1,\"employeeCode\":\"EMP001\",\"firstName\":\"Kiran\",\"lastName\":\"Varma\",\"fullName\":\"Kiran Varma\",\"email\":\"kiran.varma@company.com\",\"phone\":\"9876543210\",\"department\":\"Engineering\",\"designation\":\"Software Engineer\",\"status\":\"ACTIVE\",\"panNumber\":\"ABCDE1234F\",\"uanNumber\":\"100123456789\"}")
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Validation error (invalid PAN, UAN, email, mobile number, or duplicate employee code)",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Validation failed\",\"errors\":{\"panNumber\":[\"Invalid PAN format\"],\"phone\":[\"Invalid Indian mobile number\"]}}")
+                    )
+            ),
+            @ApiResponse(responseCode = "403", description = "Access denied (requires HR_ADMIN or SUPER_ADMIN)")
+    })
     @PostMapping
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
-    // S-FE1 (Srilekha): returns EmployeeDTO (was Employee). Only HR/SUPER_ADMIN can create, so it is the full view.
     public ResponseEntity<EmployeeDTO> createEmployee(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "New employee details",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            schema = @Schema(implementation = Employee.class),
+                            examples = @ExampleObject(value = "{\"firstName\":\"Kiran\",\"lastName\":\"Varma\",\"email\":\"kiran.varma@company.com\",\"phone\":\"9876543210\",\"department\":\"Engineering\",\"designation\":\"Software Engineer\",\"joiningDate\":\"2026-01-15\",\"employmentType\":\"FULL_TIME\",\"panNumber\":\"ABCDE1234F\",\"uanNumber\":\"100123456789\",\"ifscCode\":\"SBIN0001234\"}")
+                    )
+            )
             @Valid @RequestBody Employee employee,
             Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(dtoAssembler.toDto(employeeService.saveEmployee(employee), authentication));
     }
 
-    @Operation(summary = "Get all employees",
-            description = "Search employees by department, status, or keyword")
+    @Operation(
+            summary = "Get all employees",
+            description = "Retrieves employees filtered by optional department, status, or keyword; masks sensitive statutory fields for non-HR viewers"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "List of matching employees retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
+            ),
+            @ApiResponse(responseCode = "403", description = "Insufficient permissions to list employees")
+    })
     @GetMapping
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'MANAGER', 'SUPER_ADMIN')")
-    // S-FE1 (Srilekha): returns List<EmployeeDTO> (was List<Employee>); MANAGER / FINANCE_ADMIN get masked rows.
     public List<EmployeeDTO> getAllEmployees(
-            @RequestParam(required = false) String department,
-            @RequestParam(required = false) String status,
-            @RequestParam(required = false) String search,
+            @Parameter(description = "Department filter", example = "Engineering") @RequestParam(required = false) String department,
+            @Parameter(description = "Employment status filter", example = "ACTIVE") @RequestParam(required = false) String status,
+            @Parameter(description = "Search by name, code, or email", example = "EMP001") @RequestParam(required = false) String search,
             Authentication authentication) {
         return dtoAssembler.toDtoList(employeeService.searchEmployees(department, status, search), authentication);
     }
 
-    @Operation(summary = "Get own profile",
-            description = "Retrieves the authenticated employee profile")
+    @Operation(
+            summary = "Get own profile",
+            description = "Retrieves the authenticated employee's own unmasked profile"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Own employee profile retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
+            ),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Employee profile not found for authenticated user",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"No employee record is linked to this login (user@company.com). Ask HR to create one.\",\"errorCode\":\"EMPLOYEE_NOT_LINKED\"}")
+                    )
+            )
+    })
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
-    // S-FE1 (Srilekha): own record is never masked (assembler compares the e-mail)
     public ResponseEntity<?> getOwnProfile(Authentication authentication) {
         String email = authentication.getName();
         return employeeService.getEmployeeByEmail(email)
@@ -82,11 +141,37 @@ public class EmployeeController {
                 )));
     }
 
-    @Operation(summary = "Update own profile",
-            description = "Updates the authenticated employee profile")
+    @Operation(
+            summary = "Update own profile",
+            description = "Updates allowed self-service contact fields for the authenticated employee"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Profile updated successfully",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Invalid contact field format",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Validation failed\",\"errors\":{\"phone\":[\"Invalid Indian mobile number\"]}}")
+                    )
+            ),
+            @ApiResponse(responseCode = "404", description = "Employee profile not found")
+    })
     @PutMapping({"/me", "/me/profile"})
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> updateOwnProfile(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "Self-service contact updates",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"phone\":\"9123456789\",\"address\":\"Hyderabad, Telangana\",\"emergencyContactName\":\"Suresh Varma\",\"emergencyContactPhone\":\"9876543211\"}")
+                    )
+            )
             @Valid @RequestBody Employee updates,
             Authentication authentication) {
         String email = authentication.getName();
@@ -97,17 +182,27 @@ public class EmployeeController {
             ));
         }
 
-        // S-FE1 (Srilekha): DTO in the response; masked placeholders in the request are dropped in EmployeeServiceImpl
         return ResponseEntity.ok(dtoAssembler.toDto(
                 employeeService.updateSelfProfile(authentication.getName(), updates), authentication));
     }
 
-    @Operation(summary = "Get employee by ID",
-            description = "Retrieves employee details by employee ID")
+    @Operation(
+            summary = "Get employee by ID",
+            description = "Retrieves employee details by ID (regular employees may only view their own record)"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Employee details retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
+            ),
+            @ApiResponse(responseCode = "403", description = "Employees can only view their own profile"),
+            @ApiResponse(responseCode = "404", description = "Employee not found")
+    })
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getEmployee(
-            @PathVariable Long id,
+            @Parameter(description = "Employee ID", example = "1") @PathVariable Long id,
             Authentication authentication) {
         Optional<Employee> found = employeeService.getEmployeeById(id);
 
@@ -130,16 +225,27 @@ public class EmployeeController {
             }
         }
 
-        // S-FE1 (Srilekha): was ResponseEntity.ok(employee) - now DTO, masked unless HR/SUPER_ADMIN or own record
         return ResponseEntity.ok(dtoAssembler.toDto(employee, authentication));
     }
 
-    @Operation(summary = "Update employee",
-            description = "Updates employee details")
+    @Operation(
+            summary = "Update employee",
+            description = "Updates employee details by ID (full edit for HR/SUPER_ADMIN, self-service edit for own profile)"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Employee updated successfully",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
+            ),
+            @ApiResponse(responseCode = "400", description = "Validation error"),
+            @ApiResponse(responseCode = "403", description = "Employees can only edit their own profile"),
+            @ApiResponse(responseCode = "404", description = "Employee not found")
+    })
     @PutMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> updateEmployee(
-            @PathVariable Long id,
+            @Parameter(description = "Employee ID", example = "1") @PathVariable Long id,
             @Valid @RequestBody Employee request,
             Authentication authentication) {
 
@@ -151,7 +257,6 @@ public class EmployeeController {
         }
 
         if (isAdminEditor(authentication)) {
-            // S-FE1 (Srilekha): DTO in the response
             return ResponseEntity.ok(dtoAssembler.toDto(employeeService.updateEmployee(id, request), authentication));
         }
 
@@ -165,25 +270,63 @@ public class EmployeeController {
                             "errors", Map.of()));
         }
 
-        // S-FE1 (Srilekha): DTO in the response
         return ResponseEntity.ok(dtoAssembler.toDto(
                 employeeService.updateSelfProfile(authentication.getName(), request), authentication));
     }
 
-    @Operation(summary = "Get employee audit logs",
-            description = "Retrieves audit logs for an employee")
+    @Operation(
+            summary = "Get employee audit logs",
+            description = "Retrieves change audit history for a specific employee"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Audit logs retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = AuditLog.class))
+            ),
+            @ApiResponse(responseCode = "403", description = "Access denied (requires HR_ADMIN or SUPER_ADMIN)")
+    })
     @GetMapping("/{id}/audit-logs")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<List<AuditLog>> getEmployeeAuditLogs(@PathVariable Long id) {
+    public ResponseEntity<List<AuditLog>> getEmployeeAuditLogs(
+            @Parameter(description = "Employee ID", example = "1") @PathVariable Long id) {
         return ResponseEntity.ok(employeeService.getEmployeeAuditLogs(id));
     }
 
-    @Operation(summary = "Assign shift",
-            description = "Assigns a shift to an employee")
+    @Operation(
+            summary = "Assign shift",
+            description = "Assigns a work shift to an employee"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Shift assigned successfully",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Shift assigned successfully\"}")
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Missing shiftId or invalid employee/shift ID",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"shiftId is required in the body\",\"errors\":{}}")
+                    )
+            )
+    })
     @PostMapping("/{id}/assign-shift")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> assignShift(
-            @PathVariable Long id,
+            @Parameter(description = "Employee ID", example = "1") @PathVariable Long id,
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "Shift assignment payload",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"shiftId\":1}")
+                    )
+            )
             @RequestBody Map<String, Long> payload) {
 
         Long shiftId = payload.get("shiftId");
@@ -222,6 +365,7 @@ public class EmployeeController {
                 "employee", dtoAssembler.toDto(deactivated, authentication)
         ));
     }
+
     private boolean isAdminEditor(Authentication authentication) {
         if (authentication == null) return false;
 

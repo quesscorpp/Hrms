@@ -1,9 +1,15 @@
-
 package com.hrms.backend.controller;
 
 import com.hrms.backend.service.MonthlyAttendanceExcelExportService;
 
-import org.springframework.format.annotation.NumberFormat;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +23,7 @@ import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.YearMonth;
 
+@Tag(name = "Attendance Reports", description = "Monthly attendance Excel export APIs for HR")
 @RestController
 @RequestMapping("/api/v1/attendance/reports")
 public class AttendanceReportController {
@@ -28,11 +35,27 @@ public class AttendanceReportController {
         this.excelExportService = excelExportService;
     }
 
+    @Operation(
+            summary = "Download monthly attendance Excel report",
+            description = "Generates and downloads an .xlsx report with employee monthly summary (ID, Employee Name, Total Days, Present, Absent, Late) and daily attendance logs"
+    )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Monthly attendance .xlsx file generated successfully",
+                    content = @Content(
+                            mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            schema = @Schema(type = "string", format = "binary")
+                    )
+            ),
+            @ApiResponse(responseCode = "400", description = "Invalid year or month parameter"),
+            @ApiResponse(responseCode = "403", description = "Access denied (requires HR_ADMIN or SUPER_ADMIN)")
+    })
     @GetMapping("/monthly-excel")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<byte[]> downloadMonthlyAttendanceReport(
-            @RequestParam int year,
-            @RequestParam int month) throws IOException {
+            @Parameter(description = "Report year", example = "2026") @RequestParam int year,
+            @Parameter(description = "Report month (1-12)", example = "12") @RequestParam int month) throws IOException {
 
         try {
             YearMonth yearMonth = YearMonth.of(year, month);

@@ -9,8 +9,8 @@ import { getEmployeeById, updateEmployee } from "../../../../services/features/e
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 
-// Confirm the allowed status values with Naresh
-const STATUSES = ["ACTIVE", "INACTIVE"];
+// INACTIVE and TERMINATED also disable the employee's login (backend rule)
+const STATUSES = ["ACTIVE", "INACTIVE", "TERMINATED"];
 
 export default function EmployeeEditPage() {
   const { id } = useParams();
@@ -87,9 +87,10 @@ export default function EmployeeEditPage() {
     if (result.ok) {
       setAlert({ type: "success", message: "Employee updated successfully! Redirecting..." });
       setTimeout(() => router.push(`/employees/${id}`), 1500);
-    } else if (result.status === 401 || result.status === 403) {
-      setAlert({ type: "error", message: "Access denied. Please login again." });
+    } else if (result.status === 401) {
+      setAlert({ type: "error", message: "Your session expired. Please login again." });
     } else {
+      // 403 / 400 / 409: the backend says why (for example "Email is already assigned to another login")
       setAlert({ type: "error", message: getErrorMessage(result) });
     }
   };
@@ -112,13 +113,13 @@ export default function EmployeeEditPage() {
             <InputField label="Last Name" name="lastName" value={form.lastName}
               onChange={handleChange} error={errors.lastName} />
           </div>
-          <InputField label="Email" name="email" type="email" value={form.email}
+          <InputField label="Email (changing it also changes the employee's login email)" name="email" type="email" value={form.email}
             onChange={handleChange} error={errors.email} />
           <InputField label="Phone" name="phone" value={form.phone}
             onChange={handleChange} error={errors.phone} />
           <InputField label="Reporting Manager (manager's email, employee code or full name)" name="reportingManager" value={form.reportingManager}
             onChange={handleChange} error={errors.reportingManager} />
-          <InputField label="Status" name="status" value={form.status}
+          <InputField label="Status (Inactive / Terminated also blocks the employee's login)" name="status" value={form.status}
             onChange={handleChange} error={errors.status}>
             {STATUSES.map((s) => (
               <option key={s} value={s}>{s}</option>

@@ -1,31 +1,24 @@
-// T-44 Holiday calendar -> GET /api/v1/holidays?organizationId=ID&year=YYYY
-// Expected item: { id, date: "2026-12-25", name: "Christmas", occasion?: "..." }
+// T-44 Holiday calendar -> GET /api/v1/holidays?year=YYYY  (plain JSON array)
+// Item: { id, date: "2026-01-26", name: "Republic Day", occasion: "National holiday", active: true }
 import api from "./api";
-import { request } from "../api";
 import { ENDPOINTS } from "../endpoints";
 
-// The backend needs organizationId. It comes from the logged-in user's employee record
-// (GET /api/v1/employees/me -> organization.id) and is remembered after the first call.
-let cachedOrganizationId = null;
-const getOrganizationId = async () => {
-  if (cachedOrganizationId) return cachedOrganizationId;
+// organizationId is optional now: the backend uses the logged-in employee's organization.
+// A normal employee asking for another organization gets 403, so we never send it.
+// HR Admin / Super Admin may have no employee record (so the backend cannot guess their
+// organization). For them we send organizationId from the login. Normal employees never send it.
+const adminOrgQuery = () => {
   try {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
-    const saved = user.organizationId ?? user.organization?.id;
-    if (saved) return (cachedOrganizationId = saved);
+    const role = user.role && typeof user.role === "object" ? user.role.name : user.role;
+    const orgId = user.organizationId ?? user.organization?.id;
+    return ["HR_ADMIN", "SUPER_ADMIN"].includes(role) && orgId ? { organizationId: orgId } : {};
   } catch {
-    /* ignore and ask the backend */
+    return {};
   }
-  const me = await request("/api/v1/employees/me");
-  const id = me?.organization?.id ?? me?.organizationId;
-  if (!id) throw new Error("Your employee record is not linked to an organization. Ask HR to set it.");
-  return (cachedOrganizationId = id);
 };
 
-export const getHolidays = async (year) => {
-  const organizationId = await getOrganizationId();
-  return api.get(ENDPOINTS.holidays, { params: { organizationId, year } });
-};
+export const getHolidays = (year) => api.get(ENDPOINTS.holidays, { params: { year, ...adminOrgQuery() } });
 
 export const normalizeHolidays = (d) => {
   const list = Array.isArray(d) ? d : d?.holidays ?? d?.content ?? [];
