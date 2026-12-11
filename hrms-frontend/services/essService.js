@@ -20,8 +20,16 @@ export const getMyAttendance = async (employeeId, { from, to }) => {
 
 // ---------- T-42 Profile ----------
 // GET /api/v1/employees/{id}
+// Uses GET /api/v1/employees/me (found by the login email), so a wrong or missing
+// employeeId in the saved session can no longer break the page. Falls back to /{id}.
 export const getMyProfile = async (id) => {
-  const d = await request(ENDPOINTS.employeeProfile(id));
+  let d;
+  try {
+    d = await request("/api/v1/employees/me");
+  } catch (err) {
+    if (!id) throw err;
+    d = await request(ENDPOINTS.employeeProfile(id));
+  }
   const pick = (v) => (v && typeof v === "object" ? v.name : v) || "";
   return {
     code: d.employeeCode || "",
