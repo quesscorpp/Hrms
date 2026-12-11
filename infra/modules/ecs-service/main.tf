@@ -52,7 +52,7 @@ resource "aws_ecs_service" "this" {
   cluster         = var.cluster_arn
   task_definition = aws_ecs_task_definition.this.arn
   desired_count   = var.desired_count
-  launch_type     = "FARGATE"
+  launch_type     = length(var.capacity_provider_strategy) == 0 ? "FARGATE" : null
 
   # AWS rejects a grace period on a service that has no load balancer
   health_check_grace_period_seconds = var.target_group_arn == null ? null : var.health_check_grace_period_seconds
@@ -69,6 +69,15 @@ resource "aws_ecs_service" "this" {
       target_group_arn = var.target_group_arn
       container_name   = local.container_name
       container_port   = var.container_port
+    }
+  }
+
+  dynamic "capacity_provider_strategy" {
+    for_each = var.capacity_provider_strategy
+    content {
+      capacity_provider = capacity_provider_strategy.value.capacity_provider
+      weight            = capacity_provider_strategy.value.weight
+      base              = capacity_provider_strategy.value.base
     }
   }
 

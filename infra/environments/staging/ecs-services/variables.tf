@@ -15,9 +15,9 @@ variable "ecs_security_group_id" {
 }
 
 variable "docs_bucket" {
-  description = "The one bucket the app uses (AWS_S3_BUCKET_NAME). Confirm with Naresh."
+  description = "The one bucket the app uses (AWS_S3_BUCKET_NAME). Confirmed by Naresh."
   type        = string
-  default     = "hrms-docs-staging"
+  default     = "quesscorp-hrms-docs-staging-056816919054"
 }
 
 # Placeholders until the ALB exists (R-06). A later apply creates a new task definition revision.
@@ -39,17 +39,17 @@ variable "image_tag" {
 
 variable "log_group_api" {
   type    = string
-  default = "/ecs/hrms-api"
+  default = "/ecs/hrms-staging-api"
 }
 
 variable "log_group_web" {
   type    = string
-  default = "/ecs/hrms-web"
+  default = "/ecs/hrms-staging-web"
 }
 
 variable "log_group_worker" {
   type    = string
-  default = "/ecs/hrms-worker"
+  default = "/ecs/hrms-staging-worker"
 }
 
 variable "api_cpu" {
@@ -96,4 +96,17 @@ variable "web_desired_count" {
 variable "worker_desired_count" {
   type    = number
   default = 0
+}
+
+
+variable "ses_sender_email" {
+  description = "Verified SES sender (AWS_SES_SENDER_EMAIL)."
+  type        = string
+  default     = "rahul.dev@qmail.quesscorp.com"
+}
+
+variable "otp_email_mode" {
+  description = "How OTP email is sent. ses = AWS SES only."
+  type        = string
+  default     = "ses"
 }
