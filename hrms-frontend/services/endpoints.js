@@ -41,6 +41,7 @@ export const ENDPOINTS = {
   leaves: "/api/v1/leaves", // POST apply  |  GET ?status=PENDING  (also ?employeeId=)
 
   // S-11 Manager approvals      POST body { comment }
+  leavePendingApprovals: "/api/v1/leaves/pending-approvals", // GET only PENDING leaves I may approve (never my own)
   leaveApprove: (id) => `/api/v1/leaves/${id}/approve`,
   leaveReject: (id) => `/api/v1/leaves/${id}/reject`,
   leaveAttachment: (id) => `/api/v1/leaves/${id}/attachment`, // GET { url }  (short-lived link)

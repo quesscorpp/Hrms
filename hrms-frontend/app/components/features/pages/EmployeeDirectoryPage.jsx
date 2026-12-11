@@ -5,7 +5,7 @@ import Link from "next/link";
 import Alert from "../Alert.jsx";
 import StatusBadge from "../StatusBadge.jsx";
 import { useSession } from "../../../../services/features/utils/useSession.js";
-import { getEmployees, deleteEmployee } from "../../../../services/features/employeeService.js";
+import { getEmployees, deleteEmployee, deactivateEmployee } from "../../../../services/features/employeeService.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 
@@ -50,13 +50,26 @@ export default function EmployeeDirectoryPage() {
     setNotice("");
     const result = await callApi(() => deleteEmployee(r.id));
     if (result.ok) {
-      setNotice(`${r.name} was deleted.`);
+      setNotice(`${r.name} was deleted together with the linked login.`);
       loadEmployees();
-    } else if (result.status === 404 || result.status === 405) {
-      setError("Delete is not available on the backend yet.");
-    } else if (result.status === 401 || result.status === 403) {
-      // show the backend's reason when it sends one (for example "has direct reports")
+    } else if (result.status === 409) {
+      // the backend refuses when the employee has history or direct reports: offer Deactivate instead
+      setError(`${getErrorMessage(result)} You can use Deactivate instead.`);
+    } else {
+      // 400 (cannot delete yourself), 403, 404 ... the backend sends the reason
       setError(getErrorMessage(result));
+    }
+  };
+
+  // ----- Deactivate (HR Admin / Super Admin): marks INACTIVE and blocks the login -----
+  const handleDeactivate = async (r) => {
+    if (!window.confirm(`Deactivate ${r.name} (${r.code})? Their login will be blocked.`)) return;
+    setError("");
+    setNotice("");
+    const result = await callApi(() => deactivateEmployee(r.id));
+    if (result.ok) {
+      setNotice(`${r.name} was deactivated and the login is blocked.`);
+      loadEmployees();
     } else {
       setError(getErrorMessage(result));
     }
@@ -261,6 +274,12 @@ export default function EmployeeDirectoryPage() {
 >
   Docs
 </Link>
+                    {canAdd && String(r.status).toUpperCase() === "ACTIVE" && (
+                      <button type="button" onClick={() => handleDeactivate(r)}
+                        className="ml-2 rounded-lg bg-yellow-500/10 px-3 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/20">
+                        Deactivate
+                      </button>
+                    )}
                     {canDelete && (
                       <button type="button" onClick={() => handleDelete(r)}
                         className="ml-2 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
