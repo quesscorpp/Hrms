@@ -1,4 +1,3 @@
-
 package com.hrms.backend.controller;
 
 import com.hrms.backend.entity.Holiday;
@@ -46,6 +45,18 @@ public class HolidayController {
 
         return ResponseEntity.ok(
                 holidayService.getHolidaysByOrganization(organizationId));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<?> getHolidayById(@PathVariable Long id) {
+
+        try {
+            return ResponseEntity.ok(holidayService.getHolidayById(id));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/active")
@@ -96,6 +107,21 @@ public class HolidayController {
 
             return ResponseEntity.ok(
                     Map.of("message", "Holiday deactivated successfully"));
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> deleteHoliday(@PathVariable Long id) {
+
+        try {
+            holidayService.deleteHoliday(id);
+
+            return ResponseEntity.ok(
+                    Map.of("message", "Holiday deleted successfully"));
 
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
