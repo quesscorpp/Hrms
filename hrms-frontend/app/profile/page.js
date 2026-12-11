@@ -37,7 +37,6 @@ export default function ProfilePage() {
       const { employeeId } = readSession();
       setEmpId(employeeId);
       try {
-        if (!employeeId) throw new Error("Could not find your employee id. Please log in again.");
         const d = await getMyProfile(employeeId);
         setP(d);
         setForm({
