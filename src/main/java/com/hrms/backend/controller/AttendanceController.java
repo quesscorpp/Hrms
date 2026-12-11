@@ -202,7 +202,7 @@ public class AttendanceController {
         if (emp == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of(
-                            "message", "Employee not found",
+                            "message", "Employee not found for id: " + employeeId,
                             "errors", Map.of()
                     ));
         }
