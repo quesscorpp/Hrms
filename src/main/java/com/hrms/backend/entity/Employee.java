@@ -12,6 +12,8 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Pattern;
@@ -267,4 +269,25 @@ public class Employee {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    @Transient
+    private Boolean createLogin;
+
+    @Transient
+    @JsonAlias({"role", "userRole"})
+    private String loginRole;
+
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @JsonAlias({"password", "tempPassword"})
+    private String temporaryPassword;
+
+    public Boolean getCreateLogin() { return createLogin; }
+    public void setCreateLogin(Boolean createLogin) { this.createLogin = createLogin; }
+
+    public String getLoginRole() { return loginRole; }
+    public void setLoginRole(String loginRole) { this.loginRole = loginRole; }
+
+    public String getTemporaryPassword() { return temporaryPassword; }
+    public void setTemporaryPassword(String temporaryPassword) { this.temporaryPassword = temporaryPassword; }
 }
