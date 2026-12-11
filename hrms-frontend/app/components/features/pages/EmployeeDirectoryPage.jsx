@@ -5,7 +5,7 @@ import Link from "next/link";
 import Alert from "../Alert.jsx";
 import StatusBadge from "../StatusBadge.jsx";
 import { useSession } from "../../../../services/features/utils/useSession.js";
-import { getEmployees } from "../../../../services/features/employeeService.js";
+import { getEmployees, deleteEmployee } from "../../../../services/features/employeeService.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 
@@ -17,8 +17,14 @@ export default function EmployeeDirectoryPage() {
   const [query, setQuery] = useState("");
   const [dept, setDept] = useState(""); // S-37 department filter
   const [statusFilter, setStatusFilter] = useState(""); // S-37 status filter
+  // S-01: paging + sorting (page is reset inside the change handlers, no effect needed)
+  const PAGE_SIZE = 10;
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState({ key: "name", dir: "asc" });
   const { role } = useSession();
   const canAdd = ["SUPER_ADMIN", "HR_ADMIN"].includes(role);
+  const canDelete = role === "SUPER_ADMIN"; // only Super Admin may delete an employee
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -36,6 +42,25 @@ export default function EmployeeDirectoryPage() {
     }
     setLoading(false);
   }, []);
+
+  // ----- Delete (Super Admin only) -----
+  const handleDelete = async (r) => {
+    if (!window.confirm(`Delete ${r.name} (${r.code})? This cannot be undone.`)) return;
+    setError("");
+    setNotice("");
+    const result = await callApi(() => deleteEmployee(r.id));
+    if (result.ok) {
+      setNotice(`${r.name} was deleted.`);
+      loadEmployees();
+    } else if (result.status === 404 || result.status === 405) {
+      setError("Delete is not available on the backend yet.");
+    } else if (result.status === 401 || result.status === 403) {
+      // show the backend's reason when it sends one (for example "has direct reports")
+      setError(getErrorMessage(result));
+    } else {
+      setError(getErrorMessage(result));
+    }
+  };
 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
@@ -83,6 +108,23 @@ export default function EmployeeDirectoryPage() {
 
   const hasFilter = Boolean(query || dept || statusFilter);
 
+  // S-01: sort, then show one page of PAGE_SIZE rows
+  const sorted = useMemo(() => {
+    const list = [...filtered];
+    list.sort((a, b) =>
+      String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
+    );
+    return sort.dir === "desc" ? list.reverse() : list;
+  }, [filtered, sort]);
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const toggleSort = (key) => {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
+    setPage(1);
+  };
+  const arrow = (key) => (sort.key === key ? (sort.dir === "asc" ? " ▲" : " ▼") : "");
+
   return (
     <div className="rounded-2xl bg-[#111833] p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -105,13 +147,13 @@ export default function EmployeeDirectoryPage() {
         <input
           type="text"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setPage(1); }}
           placeholder="Search by ID, name, email..."
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         />
         <select
           value={dept}
-          onChange={(e) => setDept(e.target.value)}
+          onChange={(e) => { setDept(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="" className="bg-slate-900">All departments</option>
@@ -121,7 +163,7 @@ export default function EmployeeDirectoryPage() {
         </select>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="" className="bg-slate-900">All statuses</option>
@@ -131,7 +173,7 @@ export default function EmployeeDirectoryPage() {
         </select>
         {hasFilter && (
           <button
-            onClick={() => { setQuery(""); setDept(""); setStatusFilter(""); }}
+            onClick={() => { setQuery(""); setDept(""); setStatusFilter(""); setPage(1); }}
             className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm hover:bg-white/10"
           >
             Clear filters
@@ -140,6 +182,7 @@ export default function EmployeeDirectoryPage() {
       </div>
 
       <Alert type="error" message={error} />
+      <Alert type="success" message={notice} />
       {error && (
         <button
           onClick={loadEmployees}
@@ -153,11 +196,12 @@ export default function EmployeeDirectoryPage() {
         <table className="min-w-full text-left text-sm">
           <thead className="bg-[#0f1a2e] text-xs uppercase text-slate-400">
             <tr>
-              <th className="px-4 py-3">Employee ID</th>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Department</th>
-              <th className="px-4 py-3">Designation</th>
-              <th className="px-4 py-3">Status</th>
+              {/* S-01: click a heading to sort */}
+              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("code")}>Employee ID{arrow("code")}</th>
+              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("name")}>Name{arrow("name")}</th>
+              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("department")}>Department{arrow("department")}</th>
+              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("designation")}>Designation{arrow("designation")}</th>
+              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("status")}>Status{arrow("status")}</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
@@ -187,7 +231,7 @@ export default function EmployeeDirectoryPage() {
             )}
 
             {!loading &&
-              filtered.map((r) => (
+              pageRows.map((r) => (
                 <tr key={r.id} className="hover:bg-white/5">
                   <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-300">
                     {r.code}
@@ -217,6 +261,12 @@ export default function EmployeeDirectoryPage() {
 >
   Docs
 </Link>
+                    {canDelete && (
+                      <button type="button" onClick={() => handleDelete(r)}
+                        className="ml-2 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
+                        Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -225,9 +275,19 @@ export default function EmployeeDirectoryPage() {
       </div>
 
       {!loading && filtered.length > 0 && (
-        <p className="mt-3 text-xs text-slate-400">
-          Showing {filtered.length} of {rows.length} employees
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+          <p>
+            Showing {(safePage - 1) * PAGE_SIZE + 1}-{Math.min(safePage * PAGE_SIZE, sorted.length)} of {sorted.length}
+            {sorted.length !== rows.length ? ` (${rows.length} total)` : ""} employees
+          </p>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}
+              className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Previous</button>
+            <span>Page {safePage} of {totalPages}</span>
+            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}
+              className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Next</button>
+          </div>
+        </div>
       )}
     </div>
   );

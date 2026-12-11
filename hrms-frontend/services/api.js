@@ -51,7 +51,12 @@ export const request = async (path, options = {}) => {
   }
 
   if (response.status === 401) throw sessionExpired();
-  if (response.status === 403) throw new Error("You do not have permission to do this.");
+  if (response.status === 403) {
+    // show the backend's real reason (e.g. "Payroll batch for 2026-12 is LOCKED...") when it sends one
+    const parsed = await parseError(response);
+    const generic = `Request failed (${response.status})`;
+    throw new Error(parsed && parsed !== generic ? parsed : "You do not have permission to do this.");
+  }
   if (!response.ok) throw new Error(await parseError(response));
 
   try {
