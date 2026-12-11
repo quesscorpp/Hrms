@@ -11,7 +11,7 @@ variable "env" {
 }
 
 variable "waf_mode" {
-  description = "count = only record what would be blocked (safe start). block = really block."
+  description = "count = only record what would be blocked. block = really block."
   type        = string
   default     = "count"
 
@@ -21,16 +21,28 @@ variable "waf_mode" {
   }
 }
 
+variable "login_path" {
+  description = "Real login path, confirmed by Naresh."
+  type        = string
+  default     = "/api/v1/auth/login"
+}
+
+variable "payroll_path" {
+  description = "Real payroll path prefix, confirmed by Naresh."
+  type        = string
+  default     = "/api/v1/payroll"
+}
+
 variable "login_rate_limit" {
-  description = "Most requests one visitor may send to /login in 5 minutes. Value to be agreed with the PM."
+  description = "Max login requests per visitor per 5 minutes. Praveen says about 25."
   type        = number
-  default     = 100
+  default     = 25
 }
 
 variable "payroll_rate_limit" {
-  description = "Most requests one visitor may send to /api/payroll in 5 minutes. Value to be agreed with the PM."
+  description = "Max payroll requests per visitor per 5 minutes. Praveen says 300 to 500."
   type        = number
-  default     = 100
+  default     = 400
 }
 
 variable "log_retention_days" {
