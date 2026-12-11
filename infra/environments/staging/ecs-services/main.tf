@@ -39,14 +39,16 @@ locals {
 
   # Plain settings for the API (the app refuses to start on ECS without the first three)
   api_environment = {
-    APP_STORAGE_TYPE     = "s3"
-    AWS_S3_BUCKET_NAME   = var.docs_bucket
-    AWS_REGION           = var.aws_region
-    SENTRY_ENVIRONMENT   = "staging"
-    JAVA_TOOL_OPTIONS    = "-XX:MaxRAMPercentage=70"
-    APP_BASE_URL         = var.api_url
-    APP_FRONTEND_URL     = var.web_url
-    CORS_ALLOWED_ORIGINS = var.web_url
+    APP_STORAGE_TYPE              = "s3"
+    AWS_S3_BUCKET_NAME            = var.docs_bucket
+    AWS_REGION                    = var.aws_region
+    SENTRY_ENVIRONMENT            = "staging"
+    JAVA_TOOL_OPTIONS             = "-XX:MaxRAMPercentage=70"
+    APP_BASE_URL                  = var.api_url
+    APP_FRONTEND_URL              = var.web_url
+    CORS_ALLOWED_ORIGINS          = var.web_url
+    AWS_SES_SENDER_EMAIL          = var.ses_sender_email
+    APP_OTP_EMAIL_MODE            = var.otp_email_mode
     SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
   }
 
@@ -127,3 +129,4 @@ module "worker" {
   cpu_architecture           = "ARM64"
   capacity_provider_strategy = [{ capacity_provider = "FARGATE", weight = 1, base = 1 }]
 }
+
