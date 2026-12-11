@@ -1,4 +1,3 @@
-
 package com.hrms.backend.service;
 
 import java.time.LocalDate;
@@ -41,6 +40,15 @@ public class HolidayServiceImpl implements HolidayService {
 
     @Override
     @Transactional(readOnly = true)
+    public Holiday getHolidayById(Long holidayId) {
+
+        return holidayRepository.findById(holidayId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Holiday not found"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Holiday> getHolidaysByOrganization(Long organizationId) {
 
         return holidayRepository.findByOrganization_Id(organizationId);
@@ -76,6 +84,11 @@ public class HolidayServiceImpl implements HolidayService {
         holiday.setActive(false);
 
         holidayRepository.save(holiday);
+    }
+
+    @Override
+    public void deleteHoliday(Long holidayId) {
+        deactivateHoliday(holidayId);
     }
 
     @Override

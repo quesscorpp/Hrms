@@ -9,6 +9,12 @@ import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -30,7 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
-@Tag(name = "Attendance", description = "Employee attendance management APIs")
+@Tag(name = "Attendance", description = "Employee check-in, check-out, history, and daily attendance aggregation APIs")
 @RestController
 @RequestMapping("/api/v1/attendance")
 @CrossOrigin(originPatterns = "*")
@@ -82,11 +88,7 @@ public class AttendanceController {
     }
 
     private boolean isPrivilegedViewer(Authentication auth) {
-
-        if (auth == null) {
-            return false;
-        }
-
+        if (auth == null) return false;
         return auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch(r -> r.equals("ROLE_HR_ADMIN")
@@ -96,11 +98,7 @@ public class AttendanceController {
     }
 
     private boolean isAdminOrFinanceViewer(Authentication auth) {
-
-        if (auth == null) {
-            return false;
-        }
-
+        if (auth == null) return false;
         return auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch(r -> r.equals("ROLE_HR_ADMIN")
@@ -109,11 +107,7 @@ public class AttendanceController {
     }
 
     private boolean isManagerRole(Authentication auth) {
-
-        if (auth == null) {
-            return false;
-        }
-
+        if (auth == null) return false;
         return auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch("ROLE_MANAGER"::equals);
@@ -121,11 +115,21 @@ public class AttendanceController {
 
     @Operation(
             summary = "Get today's attendance status",
-            description = "Retrieves today's check-in and check-out status for an employee"
+            description = "Retrieves today's check-in, check-out, working minutes, and late status for an employee"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Today's attendance status retrieved",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"checkedIn\":true,\"checkedOut\":false,\"checkInTime\":\"09:05:00\",\"checkOutTime\":null,\"status\":\"INCOMPLETE\",\"workingMinutes\":0,\"lateMinutes\":0}")
+                    )
+            )
+    })
     @GetMapping("/today/{employeeId}")
     public ResponseEntity<?> getTodayStatus(
-            @PathVariable Long employeeId) {
+            @Parameter(description = "Employee ID", example = "1") @PathVariable Long employeeId) {
 
         LocalDate today = LocalDate.now();
 
@@ -141,26 +145,19 @@ public class AttendanceController {
 
             body.put("checkedIn", att.getCheckInTime() != null);
             body.put("checkedOut", att.getCheckOutTime() != null);
-
             body.put("checkInTime",
                     att.getCheckInTime() != null
                             ? att.getCheckInTime().toString()
                             : null);
-
             body.put("checkOutTime",
                     att.getCheckOutTime() != null
                             ? att.getCheckOutTime().toString()
                             : null);
-
             body.put("status", att.getStatus());
-
-            // Combined conflict resolution:
-            // Preserve workingMinutes and include lateMinutes.
             body.put("workingMinutes",
                     att.getWorkingMinutes() != null
                             ? att.getWorkingMinutes()
                             : 0L);
-
             body.put("lateMinutes",
                     att.getLateMinutes() != null
                             ? att.getLateMinutes()
@@ -181,10 +178,44 @@ public class AttendanceController {
 
     @Operation(
             summary = "Employee check-in",
-            description = "Records an employee's attendance check-in"
+            description = "Records an employee's attendance check-in for today and evaluates shift grace period"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "201",
+                    description = "Clocked in successfully",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Clocked in successfully at 09:05:00\",\"checkInTime\":\"09:05:00\",\"status\":\"INCOMPLETE\",\"lateMinutes\":0}")
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Missing employeeId or employee already checked in today",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Already checked in today\",\"errors\":{}}")
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Employee not found",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Employee not found\",\"errors\":{}}")
+                    )
+            )
+    })
     @PostMapping("/check-in")
     public ResponseEntity<?> checkIn(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "Employee check-in payload",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"employeeId\":1}")
+                    )
+            )
             @RequestBody Map<String, Long> payload) {
 
         Long employeeId = payload.get("employeeId");
@@ -238,7 +269,6 @@ public class AttendanceController {
         Attendance saved = attendanceRepository.save(attendance);
 
         try {
-
             String redisKey =
                     "attendance:checkin:EMP" + String.format("%03d", employeeId);
 
@@ -247,7 +277,6 @@ public class AttendanceController {
                     now.toString(),
                     Duration.ofHours(24)
             );
-
         } catch (Exception ignored) {
             // Prevents API failure if Redis is unreachable locally
         }
@@ -264,10 +293,36 @@ public class AttendanceController {
 
     @Operation(
             summary = "Employee check-out",
-            description = "Records an employee's attendance check-out"
+            description = "Records an employee's attendance check-out and calculates net working minutes and final status"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Clocked out successfully",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Clocked out successfully at 18:05:00\",\"checkOutTime\":\"18:05:00\",\"workingMinutes\":480,\"status\":\"PRESENT\",\"lateMinutes\":0}")
+                    )
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Missing employeeId, not checked in yet, or already clocked out today",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"Cannot clock out without clocking in first\",\"errors\":{}}")
+                    )
+            )
+    })
     @PostMapping("/check-out")
     public ResponseEntity<?> checkOut(
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                    description = "Employee check-out payload",
+                    required = true,
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"employeeId\":1}")
+                    )
+            )
             @RequestBody Map<String, Long> payload) {
 
         Long employeeId = payload.get("employeeId");
@@ -317,8 +372,6 @@ public class AttendanceController {
 
         Attendance saved = attendanceRepository.save(attendance);
 
-        // Combined conflict resolution:
-        // Preserve workingMinutes and status, and include lateMinutes.
         return ResponseEntity.ok(Map.of(
                 "message", "Clocked out successfully at " + now,
                 "checkOutTime", now.toString(),
@@ -336,10 +389,18 @@ public class AttendanceController {
 
     @Operation(
             summary = "Get daily attendance",
-            description = "Retrieves attendance records for a specific date"
+            description = "Retrieves daily attendance records for a specific date scoped by viewer role"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Daily attendance records retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = DailyAttendanceResponse.class))
+            )
+    })
     @GetMapping("/daily/{date}")
     public ResponseEntity<List<DailyAttendanceResponse>> getDailyAttendance(
+            @Parameter(description = "Attendance date (YYYY-MM-DD)", example = "2026-12-10")
             @PathVariable
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate date,
@@ -361,19 +422,30 @@ public class AttendanceController {
             summary = "Get attendance history",
             description = "Retrieves attendance history filtered by date range, department, and status"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Filtered attendance history retrieved",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = DailyAttendanceResponse.class))
+            )
+    })
     @GetMapping("/history")
     public ResponseEntity<List<DailyAttendanceResponse>> getAttendanceHistory(
+            @Parameter(description = "Start date (YYYY-MM-DD)", example = "2026-12-01")
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate startDate,
 
+            @Parameter(description = "End date (YYYY-MM-DD)", example = "2026-12-10")
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate endDate,
 
+            @Parameter(description = "Department filter", example = "Engineering")
             @RequestParam(required = false)
             String department,
 
+            @Parameter(description = "Status filter (PRESENT, LATE, HALF_DAY, ABSENT, LEAVE, HOLIDAY)", example = "PRESENT")
             @RequestParam(required = false)
             String status,
 
@@ -407,11 +479,23 @@ public class AttendanceController {
 
     @Operation(
             summary = "Trigger daily attendance aggregation",
-            description = "Aggregates attendance records for a date"
+            description = "Finalizes daily attendance statuses (PRESENT, LATE, ABSENT, LEAVE, HOLIDAY, WEEKLY_OFF) for the specified date"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Daily attendance aggregation completed",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"date\":\"2026-12-10\",\"totalActiveEmployees\":10,\"present\":8,\"late\":1,\"halfDay\":0,\"incomplete\":0,\"absent\":1,\"leave\":0,\"holiday\":0,\"weeklyOff\":0,\"skippedNonWorking\":0}")
+                    )
+            ),
+            @ApiResponse(responseCode = "403", description = "Access denied (requires HR_ADMIN or SUPER_ADMIN)")
+    })
     @PostMapping("/aggregate")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> triggerDailyAggregation(
+            @Parameter(description = "Target date (defaults to today if omitted)", example = "2026-12-10")
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate date) {
@@ -422,11 +506,23 @@ public class AttendanceController {
 
     @Operation(
             summary = "Trigger attendance aggregation by date",
-            description = "Aggregates attendance records for the date supplied in the path"
+            description = "Finalizes daily attendance statuses for the date supplied in the URL path"
     )
+    @ApiResponses({
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Daily attendance aggregation completed",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"date\":\"2026-12-10\",\"totalActiveEmployees\":10,\"present\":8,\"late\":1,\"halfDay\":0,\"incomplete\":0,\"absent\":1,\"leave\":0,\"holiday\":0,\"weeklyOff\":0,\"skippedNonWorking\":0}")
+                    )
+            ),
+            @ApiResponse(responseCode = "403", description = "Access denied (requires HR_ADMIN or SUPER_ADMIN)")
+    })
     @PostMapping("/aggregate/{date}")
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
     public ResponseEntity<?> triggerDailyAggregationByPath(
+            @Parameter(description = "Target date (YYYY-MM-DD)", example = "2026-12-10")
             @PathVariable
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate date) {
@@ -435,13 +531,6 @@ public class AttendanceController {
                 attendanceAggregationService.aggregateForDate(date));
     }
 
-    /**
-     * Applies role-based visibility rules to attendance records.
-     *
-     * HR Admin, Super Admin, and Finance Admin can view all records.
-     * Managers can view their direct reports.
-     * Other employees can view only their own records.
-     */
     private List<Attendance> restrictRecordsForViewer(
             List<Attendance> records,
             Authentication auth) {
@@ -451,7 +540,6 @@ public class AttendanceController {
         }
 
         if (isManagerRole(auth)) {
-
             Optional<Employee> managerOpt =
                     employeeRepository.findFirstByEmailIgnoreCase(
                             auth.getName());
