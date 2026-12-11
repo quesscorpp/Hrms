@@ -12,4 +12,5 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
     List<LeaveBalance> findByEmployeeIdAndYear(Long employeeId, Integer year);
     Optional<LeaveBalance> findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(Long employeeId, String leaveType, Integer year);
     boolean existsByLeaveTypeIgnoreCase(String leaveType);
+    void deleteByEmployeeId(Long employeeId);
 }

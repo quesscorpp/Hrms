@@ -5,7 +5,7 @@ import { ENDPOINTS } from "./endpoints";
 export const getRoles = async () => {
   const data = await request(ENDPOINTS.roles);
   const list = Array.isArray(data) ? data : [];
-  const wanted = list.filter((r) => ["HR_ADMIN", "MANAGER"].includes(r.name));
+  const wanted = list.filter((r) => ["HR_ADMIN", "FINANCE_ADMIN", "MANAGER", "EMPLOYEE"].includes(r.name));
   // if the role names in your DB are different, show everything except SUPER_ADMIN
   return wanted.length ? wanted : list.filter((r) => r.name !== "SUPER_ADMIN");
 };

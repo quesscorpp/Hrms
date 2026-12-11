@@ -143,6 +143,20 @@ function RejectModal({ request, initialReason = "", onClose, onConfirm }) {
   );
 }
 
+// id of the logged-in person's employee record (saved at login)
+const myEmployeeId = () => {
+  try {
+    const user = JSON.parse(localStorage.getItem("user") || "{}");
+    return String(user.employeeId ?? user.employee?.id ?? localStorage.getItem("employeeId") ?? "");
+  } catch {
+    return "";
+  }
+};
+const isOwnRequest = (r) => {
+  const me = myEmployeeId();
+  return Boolean(me) && String(r.employeeId) === me;
+};
+
 export default function ManagerApprovals() {
   const [team, setTeam] = useState([]);
   const [requests, setRequests] = useState([]);
@@ -160,7 +174,9 @@ export default function ManagerApprovals() {
     Promise.all([getManagerTeam(), getTeamLeaveRequests()])
       .then(([teamData, requestData]) => {
         setTeam(teamData);
-        setRequests(requestData);
+        // Nobody approves their own leave: hide the logged-in person's own requests here.
+        // (They still see them on the Leave page.)
+        setRequests(requestData.filter((r) => !isOwnRequest(r)));
       })
       .catch((err) => setError(err.message || "Could not load your team's requests"))
       .finally(() => setLoading(false));

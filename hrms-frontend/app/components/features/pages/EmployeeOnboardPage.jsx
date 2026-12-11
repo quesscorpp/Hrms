@@ -26,6 +26,9 @@ const inputClass =
   "w-full rounded-xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-500";
 
 // returns { fieldName: "message" } for the fields of ONE step
+// compare names ignoring case and extra spaces
+const normName = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+
 const validateStep = (step, f) => {
   const e = {};
   if (step === 0) {
@@ -42,6 +45,8 @@ const validateStep = (step, f) => {
     if (!f.department) e.department = "Choose the department.";
     if (!f.designation) e.designation = "Choose the designation.";
     if (!f.joiningDate) e.joiningDate = "Choose the joining date.";
+    // every employee must have a manager, so the Manager Portal can route leave approvals
+    if (!f.reportingManager.trim()) e.reportingManager = "Enter the reporting manager (email, employee code or full name).";
     const code = (f.employeeCode || "").trim();
     if (code && !/^[A-Za-z0-9-]{3,20}$/.test(code))
       e.employeeCode = "Use 3 to 20 letters, numbers or dashes, for example EMP013.";
@@ -54,6 +59,8 @@ const validateStep = (step, f) => {
   if (step === 3) {
     if (f.bankName.trim().length < 2) e.bankName = "Enter the bank name.";
     if (f.accountHolder.trim().length < 2) e.accountHolder = "Enter the account holder name.";
+    else if (normName(f.accountHolder) !== normName(`${f.firstName} ${f.lastName}`))
+      e.accountHolder = `Account holder name must match the employee name (${f.firstName.trim()} ${f.lastName.trim()}).`;
     if (!/^\d{9,18}$/.test(f.accountNumber.trim())) e.accountNumber = "Account number must be 9 to 18 digits.";
     if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(f.ifsc.trim())) e.ifsc = "IFSC looks like SBIN0001234.";
   }
@@ -219,7 +226,7 @@ export default function EmployeeOnboardPage() {
                 <option value="INTERN" className="bg-slate-900">Intern</option>
               </select>
             </Field>
-            <div className="sm:col-span-2">{text("reportingManager", "Reporting manager (optional)")}</div>
+            <div className="sm:col-span-2">{text("reportingManager", "Reporting manager", { placeholder: "Manager's email, employee code or full name" })}</div>
           </>
         )}
 

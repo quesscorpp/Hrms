@@ -1,23 +1,18 @@
 package com.hrms.backend.service;
 
 import com.hrms.backend.audit.Audit;
-import com.hrms.backend.entity.AuditLog;
-import com.hrms.backend.entity.Employee;
-import com.hrms.backend.entity.LeaveBalance;
-import com.hrms.backend.entity.LeavePolicy;
-import com.hrms.backend.entity.Organization;
+import com.hrms.backend.controller.ManagerController;
+import com.hrms.backend.entity.*;
 import com.hrms.backend.exception.FieldValidationException;
-import com.hrms.backend.mapper.MaskingUtil; // S-FE1 (Srilekha)
-import com.hrms.backend.repository.AuditLogRepository;
-import com.hrms.backend.repository.EmployeeRepository;
-import com.hrms.backend.repository.LeaveBalanceRepository;
-import com.hrms.backend.repository.LeavePolicyRepository;
-import com.hrms.backend.repository.OrganizationRepository;
+import com.hrms.backend.repository.*;
 import com.hrms.backend.security.SensitiveDataEncryptor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.Period;
@@ -39,18 +34,36 @@ public class EmployeeServiceImpl implements EmployeeService {
     private final AuditLogRepository auditLogRepository;
     private final LeavePolicyRepository leavePolicyRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final LeaveRequestRepository leaveRequestRepository;
+    private final PayrollRepository payrollRepository;
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public EmployeeServiceImpl(
             EmployeeRepository employeeRepository,
             OrganizationRepository organizationRepository,
             AuditLogRepository auditLogRepository,
             LeavePolicyRepository leavePolicyRepository,
-            LeaveBalanceRepository leaveBalanceRepository) {
+            LeaveBalanceRepository leaveBalanceRepository,
+            AttendanceRepository attendanceRepository,
+            LeaveRequestRepository leaveRequestRepository,
+            PayrollRepository payrollRepository,
+            UserRepository userRepository,
+            RoleRepository roleRepository,
+            PasswordEncoder passwordEncoder) {
         this.employeeRepository = employeeRepository;
         this.organizationRepository = organizationRepository;
         this.auditLogRepository = auditLogRepository;
         this.leavePolicyRepository = leavePolicyRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
+        this.attendanceRepository = attendanceRepository;
+        this.leaveRequestRepository = leaveRequestRepository;
+        this.payrollRepository = payrollRepository;
+        this.userRepository = userRepository;
+        this.roleRepository = roleRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Override
@@ -58,7 +71,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Audit(entityType = AUDIT_ENTITY_TYPE)
     public Employee saveEmployee(Employee employee) {
         normalizeOptionalFields(employee);
-        validateEmployeeFields(employee, true);
+        validateEmployeeFields(employee, true, null);
 
         employee.setEmployeeCode(resolveEmployeeCode(employee.getEmployeeCode()));
         employee.setOrganization(resolveOrganization(employee.getOrganization()));
@@ -69,8 +82,45 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         Employee saved = employeeRepository.save(employee);
         seedDefaultLeaveBalances(saved);
+        createLinkedLoginIfRequested(employee, saved);
+
         recordAudit("EMPLOYEE_CREATED", saved.getId(), "Created employee " + saved.getEmployeeCode(), null, snapshot(saved));
         return saved;
+    }
+
+    private void createLinkedLoginIfRequested(Employee request, Employee saved) {
+        boolean shouldCreate = Boolean.TRUE.equals(request.getCreateLogin())
+                || (request.getTemporaryPassword() != null && !request.getTemporaryPassword().isBlank());
+        if (!shouldCreate) {
+            return;
+        }
+        if (request.getTemporaryPassword() == null || request.getTemporaryPassword().isBlank()) {
+            throw new FieldValidationException(
+                    "Validation failed",
+                    Map.of("temporaryPassword", List.of("Temporary password is required when creating a login")));
+        }
+        if (userRepository.findByEmailIgnoreCase(saved.getEmail()).isPresent()) {
+            throw new FieldValidationException(
+                    "Validation failed",
+                    Map.of("email", List.of("A login account with this email already exists")));
+        }
+
+        String requestedRole = (request.getLoginRole() == null || request.getLoginRole().isBlank())
+                ? "EMPLOYEE"
+                : request.getLoginRole().trim().toUpperCase(Locale.ROOT);
+        Role role = roleRepository.findByName(requestedRole)
+                .orElseThrow(() -> new FieldValidationException(
+                        "Validation failed",
+                        Map.of("role", List.of("Invalid role: " + requestedRole))));
+
+        User user = new User();
+        user.setEmail(saved.getEmail());
+        user.setPassword(passwordEncoder.encode(request.getTemporaryPassword()));
+        user.setFullName(ManagerController.resolveFullName(saved));
+        user.setRole(role);
+        user.setOrganization(saved.getOrganization());
+        user.setActive(!"INACTIVE".equalsIgnoreCase(saved.getStatus()) && !"TERMINATED".equalsIgnoreCase(saved.getStatus()));
+        userRepository.save(user);
     }
 
     private void seedDefaultLeaveBalances(Employee employee) {
@@ -148,26 +198,45 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee existing = employeeRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found: " + id));
 
-        // S-FE1 (Srilekha): ignore masked placeholders (XXXX..., ***) sent back by the UI so they never overwrite real data
-        MaskingUtil.stripMaskedFields(updates);
         normalizeOptionalFields(updates);
-        validateEmployeeFields(updates, false);
+        dropMaskedPlaceholders(updates);
+
+        // Item F.3: employeeCode is immutable after creation
+        if (updates.getEmployeeCode() != null
+                && existing.getEmployeeCode() != null
+                && !updates.getEmployeeCode().equalsIgnoreCase(existing.getEmployeeCode())) {
+            throw new FieldValidationException(
+                    "Employee code cannot be changed after creation",
+                    Map.of("employeeCode", List.of("Employee code cannot be edited after creation")));
+        }
+
+        validateEmployeeFields(updates, false, existing);
 
         String before = snapshot(existing);
+        String oldEmail = existing.getEmail();
 
-        if (updates.getEmployeeCode() != null && !updates.getEmployeeCode().equalsIgnoreCase(existing.getEmployeeCode())) {
-            String normalizedCode = updates.getEmployeeCode().trim().toUpperCase(Locale.ROOT);
-            if (employeeRepository.existsByEmployeeCodeIgnoreCase(normalizedCode)) {
+        // Item G.4: Sync linked User email if employee email changes
+        if (updates.getEmail() != null && oldEmail != null && !updates.getEmail().equalsIgnoreCase(oldEmail)) {
+            Optional<User> conflictingUser = userRepository.findByEmailIgnoreCase(updates.getEmail());
+            Optional<User> currentLinkedUser = userRepository.findByEmailIgnoreCase(oldEmail);
+            if (conflictingUser.isPresent()
+                    && (currentLinkedUser.isEmpty() || !conflictingUser.get().getId().equals(currentLinkedUser.get().getId()))) {
                 throw new FieldValidationException(
-                        "Employee code already exists: " + normalizedCode,
-                        Map.of("employeeCode", List.of("Employee code already exists")));
+                        "Email is already assigned to another login",
+                        Map.of("email", List.of("Email is already assigned to another login account")));
             }
-            existing.setEmployeeCode(normalizedCode);
+            if (currentLinkedUser.isPresent()) {
+                User linked = currentLinkedUser.get();
+                linked.setEmail(updates.getEmail());
+                userRepository.save(linked);
+            }
+            existing.setEmail(updates.getEmail());
+        } else if (updates.getEmail() != null) {
+            existing.setEmail(updates.getEmail());
         }
 
         if (updates.getFirstName() != null) existing.setFirstName(updates.getFirstName());
         if (updates.getLastName() != null) existing.setLastName(updates.getLastName());
-        if (updates.getEmail() != null) existing.setEmail(updates.getEmail());
         if (updates.getPhone() != null) existing.setPhone(updates.getPhone());
         if (updates.getDateOfBirth() != null) existing.setDateOfBirth(updates.getDateOfBirth());
         if (updates.getGender() != null) existing.setGender(updates.getGender());
@@ -192,6 +261,22 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (updates.getBankAccountNumber() != null) existing.setBankAccountNumber(updates.getBankAccountNumber());
         if (updates.getIfscCode() != null) existing.setIfscCode(updates.getIfscCode());
         if (updates.getResumeS3Url() != null) existing.setResumeS3Url(updates.getResumeS3Url());
+        if (existing.getOrganization() == null) {
+            existing.setOrganization(resolveOrganization(updates.getOrganization()));
+        }
+
+        // Item F.2: Sync User active state with INACTIVE / TERMINATED / ACTIVE status
+        if (existing.getEmail() != null) {
+            userRepository.findByEmailIgnoreCase(existing.getEmail()).ifPresent(linked -> {
+                linked.setFullName(ManagerController.resolveFullName(existing));
+                if ("INACTIVE".equalsIgnoreCase(existing.getStatus()) || "TERMINATED".equalsIgnoreCase(existing.getStatus())) {
+                    linked.setActive(false);
+                } else if ("ACTIVE".equalsIgnoreCase(existing.getStatus())) {
+                    linked.setActive(true);
+                }
+                userRepository.save(linked);
+            });
+        }
 
         Employee saved = employeeRepository.save(existing);
         recordAudit("EMPLOYEE_UPDATED", saved.getId(), "Updated employee " + saved.getEmployeeCode(), before, snapshot(saved));
@@ -205,10 +290,9 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee existing = employeeRepository.findFirstByEmailIgnoreCase(email)
                 .orElseThrow(() -> new IllegalArgumentException("Employee profile not found for " + email));
 
-        // S-FE1 (Srilekha): ignore masked placeholders (XXXX..., ***) sent back by the UI so they never overwrite real data
-        MaskingUtil.stripMaskedFields(updates);
         normalizeOptionalFields(updates);
-        validateSelfUpdateFields(updates);
+        dropMaskedPlaceholders(updates);
+        validateSelfUpdateFields(updates, existing);
 
         String before = snapshot(existing);
 
@@ -225,6 +309,76 @@ public class EmployeeServiceImpl implements EmployeeService {
         Employee saved = employeeRepository.save(existing);
         recordAudit("EMPLOYEE_SELF_PROFILE_UPDATED", saved.getId(),
                 "Employee self-updated profile " + saved.getEmployeeCode(), before, snapshot(saved));
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public void deleteEmployee(Long id, String actorEmail) {
+        Employee target = employeeRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found"));
+
+        if (actorEmail != null && target.getEmail() != null && target.getEmail().equalsIgnoreCase(actorEmail.trim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot delete your own employee record");
+        }
+
+        boolean hasHistory = attendanceRepository.existsByEmployeeId(id)
+                || leaveRequestRepository.existsByEmployeeId(id)
+                || payrollRepository.existsByEmployeeId(id);
+        if (hasHistory) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Employee has attendance/payroll history. Set the status to INACTIVE instead.");
+        }
+
+        String empEmail = target.getEmail() != null ? target.getEmail().trim().toLowerCase(Locale.ROOT) : "";
+        String empCode = target.getEmployeeCode() != null ? target.getEmployeeCode().trim().toLowerCase(Locale.ROOT) : "";
+        String empFullName = ManagerController.resolveFullName(target).toLowerCase(Locale.ROOT);
+
+        boolean hasDirectReports = employeeRepository.findAll().stream()
+                .filter(other -> !other.getId().equals(id))
+                .anyMatch(other -> ManagerController.isDirectReport(other, empEmail, empCode, empFullName));
+        if (hasDirectReports) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Employee has direct reports. Reassign them first.");
+        }
+
+        String before = snapshot(target);
+        leaveBalanceRepository.deleteByEmployeeId(id);
+
+        if (target.getEmail() != null && !target.getEmail().isBlank()) {
+            userRepository.findByEmailIgnoreCase(target.getEmail().trim())
+                    .ifPresent(userRepository::delete);
+        }
+
+        employeeRepository.delete(target);
+        recordAudit("EMPLOYEE_DELETED", id,
+                "Deleted employee " + target.getEmployeeCode() + " and linked login", before, null);
+    }
+
+    @Override
+    @Transactional
+    public Employee deactivateEmployee(Long id, String actorEmail) {
+        Employee existing = employeeRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found"));
+        if (actorEmail != null && existing.getEmail() != null && existing.getEmail().equalsIgnoreCase(actorEmail.trim())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot deactivate your own account");
+        }
+
+        String before = snapshot(existing);
+        existing.setStatus("INACTIVE");
+        Employee saved = employeeRepository.save(existing);
+
+        if (saved.getEmail() != null && !saved.getEmail().isBlank()) {
+            userRepository.findByEmailIgnoreCase(saved.getEmail().trim()).ifPresent(u -> {
+                u.setActive(false);
+                userRepository.save(u);
+            });
+        }
+
+        recordAudit("EMPLOYEE_DEACTIVATED", saved.getId(),
+                "Deactivated employee " + saved.getEmployeeCode() + " and disabled login", before, snapshot(saved));
         return saved;
     }
 
@@ -258,12 +412,14 @@ public class EmployeeServiceImpl implements EmployeeService {
             return organizationRepository.findById(requested.getId())
                     .orElseThrow(() -> new IllegalArgumentException("Organization not found"));
         }
-        return organizationRepository.findAll().stream().findFirst().orElseGet(() -> {
-            Organization o = new Organization();
-            o.setName("Default Organization");
-            o.setWeeklyOffDays("SATURDAY,SUNDAY");
-            return organizationRepository.save(o);
-        });
+        return organizationRepository.findById(1L)
+                .or(() -> organizationRepository.findAll().stream().findFirst())
+                .orElseGet(() -> {
+                    Organization o = new Organization();
+                    o.setName("Default Organization");
+                    o.setWeeklyOffDays("SATURDAY,SUNDAY");
+                    return organizationRepository.save(o);
+                });
     }
 
     private void normalizeOptionalFields(Employee e) {
@@ -290,7 +446,21 @@ public class EmployeeServiceImpl implements EmployeeService {
         e.setIfscCode(upperOrNull(e.getIfscCode()));
     }
 
-    private void validateEmployeeFields(Employee e, boolean isCreate) {
+    private void dropMaskedPlaceholders(Employee e) {
+        if (isMasked(e.getPanNumber())) e.setPanNumber(null);
+        if (isMasked(e.getAadhaarNumber())) e.setAadhaarNumber(null);
+        if (isMasked(e.getUanNumber())) e.setUanNumber(null);
+        if (isMasked(e.getPfNumber())) e.setPfNumber(null);
+        if (isMasked(e.getEsiNumber())) e.setEsiNumber(null);
+        if (isMasked(e.getBankAccountNumber())) e.setBankAccountNumber(null);
+        if (isMasked(e.getIfscCode())) e.setIfscCode(null);
+    }
+
+    private boolean isMasked(String val) {
+        return val != null && (val.contains("*") || val.toUpperCase(Locale.ROOT).contains("XXXX"));
+    }
+
+    private void validateEmployeeFields(Employee e, boolean isCreate, Employee existing) {
         Map<String, List<String>> errors = new LinkedHashMap<>();
 
         if (isCreate) {
@@ -323,12 +493,35 @@ public class EmployeeServiceImpl implements EmployeeService {
             addError(errors, "ifscCode", "Invalid IFSC format");
         }
 
+        // Item E.1: Reporting manager must match an existing employee (email, employeeCode, or fullName)
+        if (e.getReportingManager() != null) {
+            String rmNorm = collapseSpaces(e.getReportingManager());
+            Long selfId = existing != null ? existing.getId() : null;
+            boolean matched = employeeRepository.findAll().stream()
+                    .filter(cand -> selfId == null || !cand.getId().equals(selfId))
+                    .anyMatch(cand -> matchesEmployeeIdentifier(cand, rmNorm));
+            if (!matched) {
+                addError(errors, "reportingManager",
+                        "Reporting manager must match an existing employee (email, employee code, or full name)");
+            }
+        }
+
+        // Item E.2: Account holder name must equal employee's full name (case & extra spaces ignored)
+        if (e.getAccountHolderName() != null) {
+            String effFirst = e.getFirstName() != null ? e.getFirstName() : (existing != null ? existing.getFirstName() : "");
+            String effLast = e.getLastName() != null ? e.getLastName() : (existing != null ? existing.getLastName() : "");
+            String expectedFullName = collapseSpaces((safe(effFirst) + " " + safe(effLast)).trim());
+            if (!expectedFullName.isEmpty() && !expectedFullName.equals(collapseSpaces(e.getAccountHolderName()))) {
+                addError(errors, "accountHolderName", "Account holder name must match the employee's full name");
+            }
+        }
+
         if (!errors.isEmpty()) {
             throw new FieldValidationException("Validation failed", errors);
         }
     }
 
-    private void validateSelfUpdateFields(Employee e) {
+    private void validateSelfUpdateFields(Employee e, Employee existing) {
         Map<String, List<String>> errors = new LinkedHashMap<>();
         if (e.getPhone() != null && !MOBILE_PATTERN.matcher(e.getPhone()).matches()) {
             addError(errors, "phone", "Enter a valid 10-digit Indian mobile number");
@@ -339,9 +532,30 @@ public class EmployeeServiceImpl implements EmployeeService {
         if (e.getIfscCode() != null && !IFSC_PATTERN.matcher(e.getIfscCode()).matches()) {
             addError(errors, "ifscCode", "Invalid IFSC format");
         }
+        if (e.getAccountHolderName() != null) {
+            String expectedFullName = collapseSpaces(ManagerController.resolveFullName(existing));
+            if (!expectedFullName.isEmpty() && !expectedFullName.equals(collapseSpaces(e.getAccountHolderName()))) {
+                addError(errors, "accountHolderName", "Account holder name must match the employee's full name");
+            }
+        }
         if (!errors.isEmpty()) {
             throw new FieldValidationException("Validation failed", errors);
         }
+    }
+
+    private boolean matchesEmployeeIdentifier(Employee cand, String normalizedTarget) {
+        if (cand == null || normalizedTarget.isEmpty()) return false;
+        String email = collapseSpaces(cand.getEmail());
+        String code = collapseSpaces(cand.getEmployeeCode());
+        String fullName = collapseSpaces(ManagerController.resolveFullName(cand));
+        return (!email.isEmpty() && email.equals(normalizedTarget))
+                || (!code.isEmpty() && code.equals(normalizedTarget))
+                || (!fullName.isEmpty() && fullName.equals(normalizedTarget));
+    }
+
+    private String collapseSpaces(String value) {
+        if (value == null) return "";
+        return value.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
     private void addError(Map<String, List<String>> errors, String field, String msg) {

@@ -13,5 +13,7 @@ public interface EmployeeService {
     Optional<Employee> getEmployeeByEmail(String email);
     Employee updateEmployee(Long id, Employee updates);
     Employee updateSelfProfile(String email, Employee updates);
+    void deleteEmployee(Long id, String actorEmail);
+    Employee deactivateEmployee(Long id, String actorEmail);
     List<AuditLog> getEmployeeAuditLogs(Long employeeId);
 }

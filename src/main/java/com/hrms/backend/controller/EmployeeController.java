@@ -120,14 +120,26 @@ public class EmployeeController {
                     description = "Own employee profile retrieved",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = EmployeeDTO.class))
             ),
-            @ApiResponse(responseCode = "404", description = "Employee profile not found for authenticated user")
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Employee profile not found for authenticated user",
+                    content = @Content(
+                            mediaType = "application/json",
+                            examples = @ExampleObject(value = "{\"message\":\"No employee record is linked to this login (user@company.com). Ask HR to create one.\",\"errorCode\":\"EMPLOYEE_NOT_LINKED\"}")
+                    )
+            )
     })
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<EmployeeDTO> getOwnProfile(Authentication authentication) {
-        return employeeService.getEmployeeByEmail(authentication.getName())
-                .map(e -> ResponseEntity.ok(dtoAssembler.toDto(e, authentication)))
-                .orElse(ResponseEntity.notFound().build());
+    // S-FE1 (Srilekha): own record is never masked (assembler compares the e-mail)
+    public ResponseEntity<?> getOwnProfile(Authentication authentication) {
+        String email = authentication.getName();
+        return employeeService.getEmployeeByEmail(email)
+                .<ResponseEntity<?>>map(e -> ResponseEntity.ok(dtoAssembler.toDto(e, authentication)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                        "message", "No employee record is linked to this login (" + email + "). Ask HR to create one.",
+                        "errorCode", "EMPLOYEE_NOT_LINKED"
+                )));
     }
 
     @Operation(
@@ -163,9 +175,12 @@ public class EmployeeController {
             )
             @Valid @RequestBody Employee updates,
             Authentication authentication) {
-        if (employeeService.getEmployeeByEmail(authentication.getName()).isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("message", "Employee profile not found", "errors", Map.of()));
+        String email = authentication.getName();
+        if (employeeService.getEmployeeByEmail(email).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                    "message", "No employee record is linked to this login (" + email + "). Ask HR to create one.",
+                    "errorCode", "EMPLOYEE_NOT_LINKED"
+            ));
         }
 
         return ResponseEntity.ok(dtoAssembler.toDto(
@@ -333,23 +348,24 @@ public class EmployeeController {
         }
     }
 
+    @Operation(summary = "Delete employee", description = "SUPER_ADMIN only. Deletes an employee and linked login if no attendance, leave, payroll history or direct reports exist.")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<?> deleteEmployee(@PathVariable Long id, Authentication authentication) {
+        employeeService.deleteEmployee(id, authentication != null ? authentication.getName() : null);
+        return ResponseEntity.ok(Map.of("message", "Employee and linked login deleted successfully"));
+    }
+
+    @Operation(summary = "Deactivate employee", description = "Marks employee INACTIVE and disables the linked login.")
+    @PostMapping("/{id}/deactivate")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> deactivateEmployee(@PathVariable Long id, Authentication authentication) {
+        Employee deactivated = employeeService.deactivateEmployee(id, authentication != null ? authentication.getName() : null);
+        return ResponseEntity.ok(Map.of(
+                "message", "Employee deactivated and login disabled",
+                "employee", dtoAssembler.toDto(deactivated, authentication)
+        ));
+    }
+
     private boolean isAdminEditor(Authentication authentication) {
-        if (authentication == null) return false;
-
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(role -> role.equals("ROLE_HR_ADMIN")
-                        || role.equals("ROLE_SUPER_ADMIN"));
-    }
-
-    private boolean isPrivilegedViewer(Authentication authentication) {
-        if (authentication == null) return false;
-
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(role -> role.equals("ROLE_HR_ADMIN")
-                        || role.equals("ROLE_SUPER_ADMIN")
-                        || role.equals("ROLE_FINANCE_ADMIN")
-                        || role.equals("ROLE_MANAGER"));
-    }
-}
+        if (authentication == null) return false

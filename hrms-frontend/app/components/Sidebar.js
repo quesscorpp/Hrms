@@ -70,7 +70,6 @@ export default function Sidebar() {
   const ALL = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN", "MANAGER", "EMPLOYEE"];
   const HR = ["SUPER_ADMIN", "HR_ADMIN"];
   const PAY = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"];
-  const demo = process.env.NEXT_PUBLIC_DEMO_APPROVALS === "true";
 
   const menuItems = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: PAY },
@@ -84,7 +83,8 @@ export default function Sidebar() {
     { name: "Shifts", href: "/shifts", icon: Clock, roles: HR },
     { name: "Leave Policies", href: "/leave/policies", icon: ScrollText, roles: HR },
     { name: "Team Calendar", href: "/team-calendar", icon: CalendarDays, roles: [...HR, "MANAGER"] },
-    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", ...(demo ? ["SUPER_ADMIN"] : [])] },
+    // Managers approve their team's leave; HR Admin / Super Admin approve anyone's (backend allows it)
+    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"] },
     { name: "Salary Structure", href: "/salary-structure", icon: Wallet, roles: PAY },
     { name: "Payroll", href: "/payroll", icon: Banknote, roles: PAY },
     { name: "Payroll Draft", href: "/payroll/draft", icon: Receipt, roles: PAY },

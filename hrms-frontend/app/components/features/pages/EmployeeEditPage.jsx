@@ -22,6 +22,7 @@ export default function EmployeeEditPage() {
     email: "",
     phone: "",
     status: "ACTIVE",
+    reportingManager: "", // lets HR put an employee in a manager's team
   });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
@@ -40,6 +41,7 @@ export default function EmployeeEditPage() {
           email: d.email || "",
           phone: d.phone || "",
           status: d.status || "ACTIVE",
+          reportingManager: d.reportingManager || "",
         });
         setLoaded(true);
       } else if (result.status === 404) {
@@ -77,6 +79,7 @@ export default function EmployeeEditPage() {
         email: form.email.trim(),
         phone: form.phone.trim(),
         status: form.status,
+        reportingManager: form.reportingManager.trim(),
       })
     );
     setSaving(false);
@@ -113,6 +116,8 @@ export default function EmployeeEditPage() {
             onChange={handleChange} error={errors.email} />
           <InputField label="Phone" name="phone" value={form.phone}
             onChange={handleChange} error={errors.phone} />
+          <InputField label="Reporting Manager (manager's email, employee code or full name)" name="reportingManager" value={form.reportingManager}
+            onChange={handleChange} error={errors.reportingManager} />
           <InputField label="Status" name="status" value={form.status}
             onChange={handleChange} error={errors.status}>
             {STATUSES.map((s) => (
