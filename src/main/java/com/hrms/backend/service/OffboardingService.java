@@ -1,0 +1,281 @@
+package com.hrms.backend.service;
+
+import com.hrms.backend.entity.AuditLog;
+import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.OffboardingRequest;
+import com.hrms.backend.repository.AssetRepository;
+import com.hrms.backend.repository.AuditLogRepository;
+import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.OffboardingRequestRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class OffboardingService {
+
+    private final OffboardingRequestRepository offboardingRepository;
+    private final EmployeeRepository employeeRepository;
+    private final AssetRepository assetRepository;
+    private final AuditLogRepository auditLogRepository;
+
+    public OffboardingService(OffboardingRequestRepository offboardingRepository,
+                              EmployeeRepository employeeRepository,
+                              AssetRepository assetRepository,
+                              AuditLogRepository auditLogRepository) {
+        this.offboardingRepository = offboardingRepository;
+        this.employeeRepository = employeeRepository;
+        this.assetRepository = assetRepository;
+        this.auditLogRepository = auditLogRepository;
+    }
+
+    @Transactional
+    public OffboardingRequest initiate(OffboardingRequest payload, String actor) {
+        if (payload.getEmployeeId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "employeeId is required");
+        }
+        Employee employee = employeeRepository.findById(payload.getEmployeeId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Employee not found: " + payload.getEmployeeId()));
+
+        if (offboardingRepository.existsByEmployeeIdAndStatusNotIn(
+                employee.getId(), List.of("COMPLETED", "CANCELLED"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "An active offboarding workflow already exists for employeeId=" + employee.getId());
+        }
+
+        LocalDate resignDate = payload.getResignationDate() != null ? payload.getResignationDate() : LocalDate.now();
+        LocalDate lwd = payload.getLastWorkingDay() != null ? payload.getLastWorkingDay() : resignDate.plusDays(30);
+        if (lwd.isBefore(resignDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "lastWorkingDay cannot be before resignationDate");
+        }
+
+        OffboardingRequest req = new OffboardingRequest();
+        req.setOrganizationId(payload.getOrganizationId() != null
+                ? payload.getOrganizationId()
+                : (employee.getOrganization() != null ? employee.getOrganization().getId() : null));
+        req.setEmployeeId(employee.getId());
+        req.setResignationDate(resignDate);
+        req.setLastWorkingDay(lwd);
+        req.setReason(payload.getReason() != null ? payload.getReason().trim() : null);
+        req.setStatus("INITIATED");
+        req.setItClearanceStatus("PENDING");
+        req.setFinanceClearanceStatus("PENDING");
+        req.setManagerClearanceStatus("PENDING");
+        req.setFnfSettled(false);
+        req.setCreatedBy(resolveActor(actor));
+        req.setCreatedAt(LocalDateTime.now());
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_INITIATED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "Initiated offboarding for employeeId=" + employee.getId() + " LWD=" + lwd));
+        return saved;
+    }
+
+    @Transactional
+    public OffboardingRequest submitHandoverNotes(Long id, String notes, String actor) {
+        if (notes == null || notes.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "handoverNotes cannot be empty");
+        }
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+
+        // Read-only handover notes once submitted
+        if (req.getHandoverSubmittedAt() != null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Handover notes have already been submitted and are now read-only");
+        }
+
+        req.setHandoverNotes(notes.trim());
+        req.setHandoverSubmittedAt(LocalDateTime.now());
+        if ("INITIATED".equalsIgnoreCase(req.getStatus())) {
+            req.setStatus("IN_PROGRESS");
+        }
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_HANDOVER_SUBMITTED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "Employee handover notes submitted and locked read-only"));
+        return saved;
+    }
+
+    @Transactional
+    public OffboardingRequest clearIt(Long id, String notes, String actor) {
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+
+        req.setItClearanceStatus("CLEARED");
+        req.setItClearedBy(resolveActor(actor));
+        req.setItClearedAt(LocalDateTime.now());
+        req.setItNotes(notes != null ? notes.trim() : null);
+        refreshWorkflowStatus(req);
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_IT_CLEARED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "IT clearance marked CLEARED for offboardingId=" + saved.getId()));
+        return saved;
+    }
+
+    @Transactional
+    public OffboardingRequest clearFinance(Long id, String notes, String actor) {
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+
+        req.setFinanceClearanceStatus("CLEARED");
+        req.setFinanceClearedBy(resolveActor(actor));
+        req.setFinanceClearedAt(LocalDateTime.now());
+        req.setFinanceNotes(notes != null ? notes.trim() : null);
+        refreshWorkflowStatus(req);
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_FINANCE_CLEARED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "Finance clearance marked CLEARED for offboardingId=" + saved.getId()));
+        return saved;
+    }
+
+    @Transactional
+    public OffboardingRequest clearManager(Long id, String notes, String actor) {
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+
+        req.setManagerClearanceStatus("CLEARED");
+        req.setManagerClearedBy(resolveActor(actor));
+        req.setManagerClearedAt(LocalDateTime.now());
+        req.setManagerNotes(notes != null ? notes.trim() : null);
+        refreshWorkflowStatus(req);
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_MANAGER_CLEARED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "Manager clearance marked CLEARED for offboardingId=" + saved.getId()));
+        return saved;
+    }
+
+    // N-5.3 Hard Blocker: Blocks F&F settlement with 409 Conflict if IT/Finance clearance is pending or assets are unreturned
+    @Transactional
+    public OffboardingRequest settleFnf(Long id, BigDecimal fnfAmount, String actor) {
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+
+        List<String> blockers = computeFnfBlockers(req);
+        if (!blockers.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "F&F settlement blocked — incomplete clearances: " + String.join("; ", blockers));
+        }
+
+        if (fnfAmount != null && fnfAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "fnfAmount cannot be negative");
+        }
+
+        req.setFnfSettled(true);
+        req.setFnfSettledBy(resolveActor(actor));
+        req.setFnfSettledAt(LocalDateTime.now());
+        req.setFnfAmount(fnfAmount != null ? fnfAmount.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        req.setStatus("COMPLETED");
+        req.setUpdatedAt(LocalDateTime.now());
+
+        OffboardingRequest saved = offboardingRepository.save(req);
+
+        employeeRepository.findById(req.getEmployeeId()).ifPresent(emp -> {
+            emp.setStatus("EXITED");
+            employeeRepository.save(emp);
+        });
+
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_FNF_SETTLED", "OffboardingRequest", saved.getId(), resolveActor(actor),
+                "Settled F&F amount=" + saved.getFnfAmount() + " and marked employeeId=" + req.getEmployeeId() + " EXITED"));
+        return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> computeFnfBlockers(OffboardingRequest req) {
+        List<String> blockers = new ArrayList<>();
+        if (!"CLEARED".equalsIgnoreCase(req.getItClearanceStatus())) {
+            blockers.add("IT clearance is PENDING");
+        }
+        if (!"CLEARED".equalsIgnoreCase(req.getFinanceClearanceStatus())) {
+            blockers.add("Finance clearance is PENDING");
+        }
+        long unreturnedAssets = assetRepository.countByAssignedEmployeeIdAndStatusIgnoreCase(req.getEmployeeId(), "ASSIGNED");
+        if (unreturnedAssets > 0) {
+            blockers.add("Employee still holds " + unreturnedAssets + " unreturned asset(s)");
+        }
+        return blockers;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getChecklistSummary(Long id) {
+        OffboardingRequest req = getRequest(id);
+        List<String> blockers = computeFnfBlockers(req);
+        long unreturnedAssets = assetRepository.countByAssignedEmployeeIdAndStatusIgnoreCase(req.getEmployeeId(), "ASSIGNED");
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("offboarding", req);
+        summary.put("unreturnedAssetsCount", unreturnedAssets);
+        summary.put("handoverReadOnly", req.getHandoverSubmittedAt() != null);
+        summary.put("fnfReady", blockers.isEmpty() && !Boolean.TRUE.equals(req.getFnfSettled()));
+        summary.put("blockers", blockers);
+        return summary;
+    }
+
+    @Transactional(readOnly = true)
+    public List<OffboardingRequest> listRequests(String status) {
+        if (status != null && !status.isBlank()) {
+            return offboardingRepository.findByStatusIgnoreCaseOrderByCreatedAtDesc(status.trim());
+        }
+        return offboardingRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @Transactional(readOnly = true)
+    public OffboardingRequest getRequest(Long id) {
+        return offboardingRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offboarding request not found: " + id));
+    }
+
+    @Transactional(readOnly = true)
+    public OffboardingRequest getByEmployee(Long employeeId) {
+        return offboardingRepository.findTopByEmployeeIdOrderByCreatedAtDesc(employeeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No offboarding record for employee: " + employeeId));
+    }
+
+    private void refreshWorkflowStatus(OffboardingRequest req) {
+        if ("COMPLETED".equalsIgnoreCase(req.getStatus()) || "CANCELLED".equalsIgnoreCase(req.getStatus())) {
+            return;
+        }
+        List<String> blockers = computeFnfBlockers(req);
+        req.setStatus(blockers.isEmpty() ? "READY_FOR_FNF" : "CLEARANCE_PENDING");
+    }
+
+    private void assertMutable(OffboardingRequest req) {
+        if ("COMPLETED".equalsIgnoreCase(req.getStatus()) || "CANCELLED".equalsIgnoreCase(req.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Offboarding request is already in terminal status: " + req.getStatus());
+        }
+    }
+
+    private String resolveActor(String actor) {
+        return (actor == null || actor.isBlank()) ? "SYSTEM" : actor.trim();
+    }
+}
