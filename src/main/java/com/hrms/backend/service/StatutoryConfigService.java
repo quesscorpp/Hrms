@@ -2,8 +2,11 @@ package com.hrms.backend.service;
 
 import com.hrms.backend.entity.ProfessionalTaxSlab;
 import com.hrms.backend.entity.StatutoryConfig;
+import com.hrms.backend.entity.TdsTaxSlab;
 import com.hrms.backend.repository.ProfessionalTaxSlabRepository;
 import com.hrms.backend.repository.StatutoryConfigRepository;
+import com.hrms.backend.repository.TdsTaxSlabRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,13 +19,24 @@ public class StatutoryConfigService {
 
     private final StatutoryConfigRepository configRepository;
     private final ProfessionalTaxSlabRepository ptSlabRepository;
+    private final TdsTaxSlabRepository tdsSlabRepository;
+
+    @Autowired
+    public StatutoryConfigService(
+            StatutoryConfigRepository configRepository,
+            ProfessionalTaxSlabRepository ptSlabRepository,
+            TdsTaxSlabRepository tdsSlabRepository
+    ) {
+        this.configRepository = configRepository;
+        this.ptSlabRepository = ptSlabRepository;
+        this.tdsSlabRepository = tdsSlabRepository;
+    }
 
     public StatutoryConfigService(
             StatutoryConfigRepository configRepository,
             ProfessionalTaxSlabRepository ptSlabRepository
     ) {
-        this.configRepository = configRepository;
-        this.ptSlabRepository = ptSlabRepository;
+        this(configRepository, ptSlabRepository, null);
     }
 
     public StatutoryConfig getActiveConfig(LocalDate asOfDate) {
@@ -88,6 +102,29 @@ public class StatutoryConfigService {
     @Transactional
     public void deleteSlab(Long id) {
         ptSlabRepository.deleteById(id);
+    }
+
+    public List<TdsTaxSlab> getEffectiveTdsSlabs(String regime, LocalDate asOfDate) {
+        if (tdsSlabRepository == null) {
+            return List.of();
+        }
+        String resolvedRegime = (regime == null || regime.isBlank()) ? "NEW_REGIME" : regime;
+        LocalDate targetDate = (asOfDate != null) ? asOfDate : LocalDate.now();
+        return tdsSlabRepository.findEffectiveSlabs(resolvedRegime, targetDate);
+    }
+
+    @Transactional
+    public TdsTaxSlab saveTdsSlab(TdsTaxSlab slab) {
+        if (slab.getEffectiveFrom() == null) {
+            slab.setEffectiveFrom(LocalDate.now());
+        }
+        if (slab.getEffectiveTo() != null && slab.getEffectiveTo().isBefore(slab.getEffectiveFrom())) {
+            throw new IllegalArgumentException("effectiveTo cannot be before effectiveFrom");
+        }
+        validateNonNegative(slab.getMinAnnualIncome(), "minAnnualIncome");
+        validateNonNegative(slab.getMaxAnnualIncome(), "maxAnnualIncome");
+        validateNonNegative(slab.getTaxRatePercent(), "taxRatePercent");
+        return tdsSlabRepository.save(slab);
     }
 
     private void validateNonNegative(BigDecimal value, String fieldName) {

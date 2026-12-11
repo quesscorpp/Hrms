@@ -1,16 +1,18 @@
-
 package com.hrms.backend.config;
 
 import com.hrms.backend.entity.ProfessionalTaxSlab;
 import com.hrms.backend.entity.StatutoryConfig;
+import com.hrms.backend.entity.TdsTaxSlab;
 import com.hrms.backend.repository.ProfessionalTaxSlabRepository;
 import com.hrms.backend.repository.StatutoryConfigRepository;
+import com.hrms.backend.repository.TdsTaxSlabRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 @Component
@@ -18,24 +20,26 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
 
     private final StatutoryConfigRepository configRepository;
     private final ProfessionalTaxSlabRepository ptSlabRepository;
+    private final TdsTaxSlabRepository tdsSlabRepository;
 
     public StatutoryRulesDataSeeder(
             StatutoryConfigRepository configRepository,
-            ProfessionalTaxSlabRepository ptSlabRepository) {
+            ProfessionalTaxSlabRepository ptSlabRepository,
+            TdsTaxSlabRepository tdsSlabRepository) {
         this.configRepository = configRepository;
         this.ptSlabRepository = ptSlabRepository;
+        this.tdsSlabRepository = tdsSlabRepository;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
-
         seedStatutoryConfig();
         seedProfessionalTaxSlabs();
+        seedTdsTaxSlabs();
     }
 
     private void seedStatutoryConfig() {
-
         if (configRepository.count() > 0) {
             return;
         }
@@ -62,7 +66,6 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
     }
 
     private void seedProfessionalTaxSlabs() {
-
         seedState("Telangana", "2020-01-01", new String[][]{
                 {"0", "15000", "0"},
                 {"15001", "20000", "150"},
@@ -109,6 +112,67 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
         });
     }
 
+    private void seedTdsTaxSlabs() {
+        if (tdsSlabRepository.count() > 0) {
+            return;
+        }
+
+        List<TdsTaxSlab> slabs = new ArrayList<>();
+
+        // Historical New Regime (FY 2024-25: 2024-04-01 to 2025-03-31)
+        addTdsSlabs(slabs, "NEW_REGIME", "75000.00", LocalDate.of(2024, 4, 1), LocalDate.of(2025, 3, 31), new String[][]{
+                {"0", "300000", "0.00"},
+                {"300001", "700000", "5.00"},
+                {"700001", "1000000", "10.00"},
+                {"1000001", "1200000", "15.00"},
+                {"1200001", "1500000", "20.00"},
+                {"1500001", null, "30.00"}
+        });
+
+        // Current New Regime (FY 2025-26 onwards: 2025-04-01 to open-ended)
+        addTdsSlabs(slabs, "NEW_REGIME", "75000.00", LocalDate.of(2025, 4, 1), null, new String[][]{
+                {"0", "400000", "0.00"},
+                {"400001", "800000", "5.00"},
+                {"800001", "1200000", "10.00"},
+                {"1200001", "1600000", "15.00"},
+                {"1600001", "2000000", "20.00"},
+                {"2000001", "2400000", "25.00"},
+                {"2400001", null, "30.00"}
+        });
+
+        // Old Regime (2020-04-01 onwards)
+        addTdsSlabs(slabs, "OLD_REGIME", "50000.00", LocalDate.of(2020, 4, 1), null, new String[][]{
+                {"0", "250000", "0.00"},
+                {"250001", "500000", "5.00"},
+                {"500001", "1000000", "20.00"},
+                {"1000001", null, "30.00"}
+        });
+
+        tdsSlabRepository.saveAll(slabs);
+    }
+
+    private void addTdsSlabs(
+            List<TdsTaxSlab> target,
+            String regime,
+            String standardDeduction,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            String[][] slabRows) {
+
+        for (String[] row : slabRows) {
+            TdsTaxSlab slab = new TdsTaxSlab();
+            slab.setRegime(regime);
+            slab.setMinAnnualIncome(new BigDecimal(row[0]));
+            slab.setMaxAnnualIncome(row[1] == null ? null : new BigDecimal(row[1]));
+            slab.setTaxRatePercent(new BigDecimal(row[2]));
+            slab.setStandardDeduction(new BigDecimal(standardDeduction));
+            slab.setCessPercent(new BigDecimal("4.00"));
+            slab.setEffectiveFrom(effectiveFrom);
+            slab.setEffectiveTo(effectiveTo);
+            target.add(slab);
+        }
+    }
+
     private void seedState(
             String state,
             String effectiveDate,
@@ -121,25 +185,16 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
         }
 
         LocalDate effectiveFrom = LocalDate.parse(effectiveDate);
-
-        List<ProfessionalTaxSlab> records = new java.util.ArrayList<>();
+        List<ProfessionalTaxSlab> records = new ArrayList<>();
 
         for (String[] slabData : slabs) {
             ProfessionalTaxSlab slab = new ProfessionalTaxSlab();
-
             slab.setState(state);
             slab.setMinSalary(new BigDecimal(slabData[0]));
-
-            slab.setMaxSalary(
-                    slabData[1] == null
-                            ? null
-                            : new BigDecimal(slabData[1])
-            );
-
+            slab.setMaxSalary(slabData[1] == null ? null : new BigDecimal(slabData[1]));
             slab.setMonthlyTax(new BigDecimal(slabData[2]));
             slab.setEffectiveFrom(effectiveFrom);
             slab.setEffectiveTo(null);
-
             records.add(slab);
         }
 

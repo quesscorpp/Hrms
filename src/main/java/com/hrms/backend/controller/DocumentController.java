@@ -3,7 +3,10 @@ package com.hrms.backend.controller;
 import com.hrms.backend.entity.Document;
 import com.hrms.backend.repository.DocumentRepository;
 import com.hrms.backend.service.DocumentUploadService;
+import com.hrms.backend.service.DocumentUploadedEvent;
 import com.hrms.backend.service.S3Service;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,13 +23,19 @@ public class DocumentController {
     private final DocumentRepository documentRepository;
     private final S3Service s3Service;
     private final DocumentUploadService documentUploadService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Value("${app.storage.type:local}")
+    private String storageType;
 
     public DocumentController(DocumentRepository documentRepository,
                               S3Service s3Service,
-                              DocumentUploadService documentUploadService) {
+                              DocumentUploadService documentUploadService,
+                              ApplicationEventPublisher eventPublisher) {
         this.documentRepository = documentRepository;
         this.s3Service = s3Service;
         this.documentUploadService = documentUploadService;
+        this.eventPublisher = eventPublisher;
     }
 
     @GetMapping
@@ -60,13 +69,33 @@ public class DocumentController {
         doc.setFileUrl(fileUrl);
         doc.setStatus("PENDING");
 
-        return ResponseEntity.ok(documentRepository.save(doc));
+        Document saved = documentRepository.save(doc);
+
+        eventPublisher.publishEvent(new DocumentUploadedEvent(
+                saved.getId(),
+                saved.getFileUrl(),
+                saved.getFileName(),
+                saved.getFileType(),
+                saved.getOwnerType(),
+                saved.getOwnerName(),
+                saved.getEmail(),
+                storageType
+        ));
+
+        return ResponseEntity.ok(saved);
     }
 
     @GetMapping("/{id}/file")
     public ResponseEntity<?> getDocumentFileUrl(@PathVariable Long id) {
         Document doc = documentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found"));
+
+        if ("QUARANTINED".equalsIgnoreCase(doc.getStatus())) {
+            return ResponseEntity.status(423).body(Map.of(
+                    "error", "Document is quarantined due to malware scan and cannot be downloaded.",
+                    "status", doc.getStatus()
+            ));
+        }
 
         String presignedUrl = s3Service.generatePresignedUrl(doc.getFileUrl());
         return ResponseEntity.ok(Map.of("url", presignedUrl));
