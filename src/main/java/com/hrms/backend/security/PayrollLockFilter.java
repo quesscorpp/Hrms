@@ -1,7 +1,11 @@
 package com.hrms.backend.security;
 
+import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.PayrollBatch.BatchStatus;
+import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.PayrollBatchRepository;
+import com.hrms.backend.repository.SystemFlagRepository;
+import com.hrms.backend.service.PayrollFreezeService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -9,8 +13,12 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -27,12 +35,26 @@ import java.util.regex.Pattern;
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class PayrollLockFilter extends OncePerRequestFilter {
 
+    public static final String ADMIN_OVERRIDE_HEADER = "X-Admin-Override";
+    public static final String OVERRIDE_REASON_HEADER = "X-Override-Reason";
+
     private static final Pattern YEAR_MONTH_PATTERN = Pattern.compile("\\b(20\\d{2}-(?:0[1-9]|1[0-2]))\\b");
 
     private final PayrollBatchRepository payrollBatchRepository;
+    private final SystemFlagRepository systemFlagRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public PayrollLockFilter(PayrollBatchRepository payrollBatchRepository) {
+        this(payrollBatchRepository, null, null);
+    }
+
+    @Autowired
+    public PayrollLockFilter(PayrollBatchRepository payrollBatchRepository,
+                             SystemFlagRepository systemFlagRepository,
+                             AuditLogRepository auditLogRepository) {
         this.payrollBatchRepository = payrollBatchRepository;
+        this.systemFlagRepository = systemFlagRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     @Override
@@ -43,19 +65,52 @@ public class PayrollLockFilter extends OncePerRequestFilter {
         String method = request.getMethod();
         String uri = request.getRequestURI();
 
-        boolean isWriteMethod = "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method);
-        boolean isProtectedModule = uri.startsWith("/api/v1/attendance")
-                || uri.startsWith("/api/v1/salary")
-                || (uri.startsWith("/api/v1/payroll")
-                    && !uri.startsWith("/api/v1/payroll/calculate-single")
-                    && !uri.startsWith("/api/v1/payroll/batches"));
+        boolean isWriteMethod = "POST".equalsIgnoreCase(method)
+                || "PUT".equalsIgnoreCase(method)
+                || "PATCH".equalsIgnoreCase(method)
+                || "DELETE".equalsIgnoreCase(method);
 
-        if (!isWriteMethod || !isProtectedModule) {
+        if (!isWriteMethod || uri.startsWith("/api/v1/payroll/freeze") || uri.startsWith("/api/v1/payroll/jobs")) {
             filterChain.doFilter(request, response);
             return;
         }
 
-        // Skip body wrapping for multipart uploads
+        boolean isFreezeProtected = uri.startsWith("/api/v1/attendance")
+                || uri.startsWith("/api/v1/salary")
+                || uri.startsWith("/api/v1/payroll/structure")
+                || uri.startsWith("/api/v1/payroll/components")
+                || uri.startsWith("/api/v1/payroll/revisions");
+
+        if (isFreezeProtected && isPayrollFreezeActive()) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            boolean overrideRequested = "true".equalsIgnoreCase(request.getHeader(ADMIN_OVERRIDE_HEADER));
+
+            if (overrideRequested && isSuperAdmin(auth)) {
+                logFreezeOverride(auth, method, uri, request.getHeader(OVERRIDE_REASON_HEADER));
+            } else {
+                writeForbidden(
+                        request,
+                        response,
+                        "PAYROLL_FREEZE_ACTIVE",
+                        "Payroll freeze is active. Routine attendance and salary structure modifications are blocked. Use SUPER_ADMIN X-Admin-Override for emergency hotfixes."
+                );
+                return;
+            }
+        }
+
+        boolean isMonthlyLockProtected = uri.startsWith("/api/v1/attendance")
+                || uri.startsWith("/api/v1/salary")
+                || (uri.startsWith("/api/v1/payroll")
+                    && !uri.startsWith("/api/v1/payroll/calculate-single")
+                    && !uri.startsWith("/api/v1/payroll/batches")
+                    && !uri.startsWith("/api/v1/payroll/freeze")
+                    && !uri.startsWith("/api/v1/payroll/jobs"));
+
+        if (!isMonthlyLockProtected) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
         String contentType = request.getContentType();
         HttpServletRequest requestToPass = request;
         String bodyText = "";
@@ -67,31 +122,75 @@ public class PayrollLockFilter extends OncePerRequestFilter {
         }
 
         String targetMonth = extractYearMonth(uri, request.getQueryString(), bodyText);
-
-        // Live attendance punches without a date belong to the current month
         if (targetMonth == null && uri.startsWith("/api/v1/attendance")) {
             targetMonth = YearMonth.now().toString();
         }
 
         if (targetMonth != null
                 && payrollBatchRepository.existsByPayrollMonthAndStatus(targetMonth, BatchStatus.LOCKED)) {
-
-            String origin = request.getHeader("Origin");
-            if (origin != null && response.getHeader("Access-Control-Allow-Origin") == null) {
-                response.setHeader("Access-Control-Allow-Origin", origin);
-            }
-
-            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-            response.setContentType("application/json");
-            response.getWriter().write(
-                    "{\"status\":403,\"error\":\"Forbidden\",\"message\":\"Payroll batch for "
-                            + targetMonth
-                            + " is LOCKED. Modifications to salary or attendance for this month are prohibited.\"}"
+            writeForbidden(
+                    request,
+                    response,
+                    "PAYROLL_MONTH_LOCKED",
+                    "Payroll batch for " + targetMonth
+                            + " is LOCKED. Modifications to salary or attendance for this month are prohibited."
             );
             return;
         }
 
         filterChain.doFilter(requestToPass, response);
+    }
+
+    private boolean isPayrollFreezeActive() {
+        if (systemFlagRepository == null) {
+            return false;
+        }
+        return systemFlagRepository.findByFlagKeyIgnoreCase(PayrollFreezeService.PAYROLL_FREEZE_KEY)
+                .map(flag -> Boolean.TRUE.equals(flag.getEnabled()))
+                .orElse(false);
+    }
+
+    private boolean isSuperAdmin(Authentication auth) {
+        if (auth == null || auth.getAuthorities() == null) {
+            return false;
+        }
+        return auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .anyMatch("ROLE_SUPER_ADMIN"::equals);
+    }
+
+    private void logFreezeOverride(Authentication auth, String method, String uri, String reason) {
+        if (auditLogRepository == null) {
+            return;
+        }
+        String actor = (auth != null && auth.getName() != null) ? auth.getName() : "SUPER_ADMIN";
+        String safeReason = (reason == null || reason.isBlank()) ? "Emergency hotfix override" : reason.trim();
+        auditLogRepository.save(new AuditLog(
+                "PAYROLL_FREEZE_OVERRIDE",
+                "PayrollFreeze",
+                0L,
+                actor,
+                "Admin override allowed " + method + " " + uri + " | reason=" + safeReason
+        ));
+    }
+
+    private void writeForbidden(HttpServletRequest request,
+                                HttpServletResponse response,
+                                String errorCode,
+                                String message) throws IOException {
+        String origin = request.getHeader("Origin");
+        if (origin != null && response.getHeader("Access-Control-Allow-Origin") == null) {
+            response.setHeader("Access-Control-Allow-Origin", origin);
+        }
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        response.setContentType("application/json");
+        response.getWriter().write(
+                "{\"success\":false,\"status\":403,\"error\":\"Forbidden\",\"errorCode\":\""
+                        + errorCode
+                        + "\",\"message\":\""
+                        + message.replace("\"", "\\\"")
+                        + "\",\"errors\":{}}"
+        );
     }
 
     private String extractYearMonth(String uri, String query, String body) {
@@ -105,7 +204,6 @@ public class PayrollLockFilter extends OncePerRequestFilter {
         return null;
     }
 
-    // Caches the JSON request body so @RequestBody still reads it normally in controllers
     private static class CachedBodyHttpServletRequest extends HttpServletRequestWrapper {
         private final byte[] cachedBody;
 
@@ -122,25 +220,10 @@ public class PayrollLockFilter extends OncePerRequestFilter {
         public ServletInputStream getInputStream() {
             ByteArrayInputStream bais = new ByteArrayInputStream(cachedBody);
             return new ServletInputStream() {
-                @Override
-                public boolean isFinished() {
-                    return bais.available() == 0;
-                }
-
-                @Override
-                public boolean isReady() {
-                    return true;
-                }
-
-                @Override
-                public void setReadListener(ReadListener readListener) {
-                    // Not used for synchronous servlet requests
-                }
-
-                @Override
-                public int read() {
-                    return bais.read();
-                }
+                @Override public boolean isFinished() { return bais.available() == 0; }
+                @Override public boolean isReady() { return true; }
+                @Override public void setReadListener(ReadListener readListener) {}
+                @Override public int read() { return bais.read(); }
             };
         }
 
