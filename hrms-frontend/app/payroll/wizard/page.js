@@ -171,17 +171,20 @@ export default function PayrollWizardPage() {
       }
 
       // bank account / PAN: only checked when the employee API really sends the field
-      const sample = active[0] || {};
+      // S-FE1 (Srilekha): the API now masks bank / PAN for non-HR viewers (row.masked === true).
+      // A masked value cannot be format-checked, so only unmasked rows are checked.
+      const checkable = active.filter((e) => !e.masked);
+      const sample = checkable[0] || {};
       const bankKeys = ["bankAccountNumber", "bankAccount", "accountNumber"];
       const panKeys = ["panNumber", "pan"];
       if (firstValue(sample, bankKeys).has) {
-        active.forEach((e) => {
+        checkable.forEach((e) => {
           if (!String(firstValue(e, bankKeys).value || "").trim())
             found.push({ level: "error", text: `${empName(e)}: bank account is missing.` });
         });
       }
       if (firstValue(sample, panKeys).has) {
-        active.forEach((e) => {
+        checkable.forEach((e) => {
           const pan = String(firstValue(e, panKeys).value || "").trim().toUpperCase();
           if (pan && !PAN_FORMAT.test(pan))
             found.push({ level: "error", text: `${empName(e)}: PAN "${pan}" has an invalid format.` });

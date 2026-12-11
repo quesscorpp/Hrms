@@ -86,8 +86,39 @@ export const normalizeDraft = (d, month) => {
 
 export const isLocked = (status) => status === "LOCKED";
 
+// The audit rows may come in two shapes, both are handled:
+//  A) one row per adjustment: { action, oldGross, newGross, oldDeductions, ... }
+//  B) one row per changed field: { fieldName: "grossSalary", previousValue, newValue, ... }
+//     Rows saved by the same change (same time, user and reason) are shown as ONE line.
+const toNum = (v) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? undefined : Number(v));
+
 export const normalizeEntryAudit = (d) => {
   const list = Array.isArray(d) ? d : d?.content ?? d?.entries ?? [];
+
+  if (list.some((a) => a.fieldName)) {
+    const groups = new Map();
+    list.forEach((a, i) => {
+      const id = `${a.changedAt || a.createdAt || i}|${a.changedBy || a.user || ""}|${a.reason || ""}`;
+      if (!groups.has(id)) {
+        groups.set(id, {
+          key: a.id ?? i,
+          action: "ADJUSTED",
+          reason: a.reason || "",
+          changedBy: a.changedBy || a.user || "—",
+          changedAt: a.changedAt || a.createdAt || "",
+        });
+      }
+      const g = groups.get(id);
+      const oldV = toNum(a.previousValue ?? a.oldValue);
+      const newV = toNum(a.newValue);
+      const field = String(a.fieldName);
+      if (field === "grossSalary") Object.assign(g, { oldGross: oldV, newGross: newV });
+      else if (field === "totalDeductions") Object.assign(g, { oldDeductions: oldV, newDeductions: newV });
+      else if (field === "netSalary") Object.assign(g, { oldNet: oldV, newNet: newV });
+    });
+    return [...groups.values()];
+  }
+
   return list.map((a, i) => ({
     key: a.id ?? i,
     action: String(a.action || "ADJUSTED").toUpperCase(),

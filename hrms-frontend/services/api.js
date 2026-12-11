@@ -1,6 +1,4 @@
-import { unwrapEnvelope } from "./features/utils/apiEnvelope"; // T-FE2
-
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8081";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"; // backend runs on 8080 (was 8081)
 
 const getToken = () =>
   typeof window !== "undefined" ? localStorage.getItem("token") : null;
@@ -29,6 +27,14 @@ const parseError = async (response) => {
   }
 };
 
+// T-FE2 (Tintu) / S-FE1: the backend may answer { success: true, data: ..., timestamp }.
+// Give callers the payload only, so no page has to change. Plain bodies pass through.
+export const unwrapEnvelope = (body) =>
+  body && typeof body === "object" && !Array.isArray(body) &&
+  typeof body.success === "boolean" && "data" in body
+    ? body.data
+    : body;
+
 export const request = async (path, options = {}) => {
   const token = getToken();
   const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
@@ -48,7 +54,11 @@ export const request = async (path, options = {}) => {
   }
 
   if (response.status === 401) throw sessionExpired();
-  if (response.status === 403) throw new Error("You do not have permission to do this.");
+  if (response.status === 403) {
+    // show the backend's own reason when it sends one (for example a locked payroll month)
+    const reason = await parseError(response);
+    throw new Error(reason && !reason.startsWith("Request failed") ? reason : "You do not have permission to do this.");
+  }
   if (!response.ok) throw new Error(await parseError(response));
 
   let body;

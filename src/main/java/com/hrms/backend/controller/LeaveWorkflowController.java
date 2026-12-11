@@ -4,19 +4,28 @@ import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
 import com.hrms.backend.entity.LeaveBalance;
+import com.hrms.backend.entity.LeavePolicy;
 import com.hrms.backend.entity.LeaveRequest;
+import com.hrms.backend.entity.User;
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.HolidayRepository;
 import com.hrms.backend.repository.LeaveBalanceRepository;
+import com.hrms.backend.repository.LeavePolicyRepository;
 import com.hrms.backend.repository.LeaveRequestRepository;
 import com.hrms.backend.repository.UserRepository;
 import com.hrms.backend.service.EmailNotificationService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
+import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
@@ -24,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/leaves")
@@ -32,36 +42,84 @@ public class LeaveWorkflowController {
 
     private final LeaveRequestRepository leaveRequestRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
+    private final LeavePolicyRepository leavePolicyRepository;
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
     private final EmployeeRepository employeeRepository;
     private final HolidayRepository holidayRepository;
     private final EmailNotificationService emailService;
+    private final S3Presigner s3Presigner;
+    private final String bucketName;
+    private final String storageType;
 
     public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
                                    LeaveBalanceRepository leaveBalanceRepository,
+                                   LeavePolicyRepository leavePolicyRepository,
                                    AuditLogRepository auditLogRepository,
                                    UserRepository userRepository,
                                    EmployeeRepository employeeRepository,
                                    HolidayRepository holidayRepository,
-                                   EmailNotificationService emailService) {
+                                   EmailNotificationService emailService,
+                                   S3Presigner s3Presigner,
+                                   @Value("${aws.s3.bucket-name:local-test-bucket}") String bucketName,
+                                   @Value("${app.storage.type:local}") String storageType) {
         this.leaveRequestRepository = leaveRequestRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
+        this.leavePolicyRepository = leavePolicyRepository;
         this.auditLogRepository = auditLogRepository;
         this.userRepository = userRepository;
         this.employeeRepository = employeeRepository;
         this.holidayRepository = holidayRepository;
         this.emailService = emailService;
+        this.s3Presigner = s3Presigner;
+        this.bucketName = bucketName;
+        this.storageType = storageType;
+    }
+
+    private Optional<String> getRoleName(Authentication auth) {
+        if (auth == null || auth.getName() == null) return Optional.empty();
+        return userRepository.findByEmail(auth.getName())
+                .map(User::getRole)
+                .map(r -> r.getName());
     }
 
     private boolean canApproveOrReject(Authentication auth) {
-        if (auth == null) return false;
-        return userRepository.findByEmail(auth.getName())
-                .map(u -> u.getRole() != null && (
-                        "SUPER_ADMIN".equals(u.getRole().getName()) ||
-                        "HR_ADMIN".equals(u.getRole().getName()) ||
-                        "MANAGER".equals(u.getRole().getName())
-                )).orElse(false);
+        return getRoleName(auth)
+                .map(role -> "SUPER_ADMIN".equals(role) || "HR_ADMIN".equals(role) || "MANAGER".equals(role))
+                .orElse(false);
+    }
+
+    private boolean isAdminViewer(Authentication auth) {
+        return getRoleName(auth)
+                .map(role -> "SUPER_ADMIN".equals(role) || "HR_ADMIN".equals(role) || "FINANCE_ADMIN".equals(role))
+                .orElse(false);
+    }
+
+    private boolean isManagerOnly(Authentication auth) {
+        return getRoleName(auth)
+                .map("MANAGER"::equals)
+                .orElse(false);
+    }
+
+    private Set<Long> getDirectReportEmployeeIds(Authentication auth) {
+        if (auth == null || auth.getName() == null) return Set.of();
+        Optional<Employee> managerOpt = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+        if (managerOpt.isEmpty()) return Set.of();
+
+        Employee manager = managerOpt.get();
+        String mgrEmail = normalize(manager.getEmail());
+        String mgrCode = normalize(manager.getEmployeeCode());
+        String mgrFullName = normalize(ManagerController.resolveFullName(manager));
+
+        return employeeRepository.findAll().stream()
+                .filter(emp -> ManagerController.isDirectReport(emp, mgrEmail, mgrCode, mgrFullName))
+                .map(Employee::getId)
+                .collect(Collectors.toSet());
+    }
+
+    private boolean isEmployeeInManagerTeam(Long employeeId, Authentication auth) {
+        if (employeeId == null) return false;
+        return getDirectReportEmployeeIds(auth).contains(employeeId);
     }
 
     @PostMapping
@@ -80,6 +138,15 @@ public class LeaveWorkflowController {
                     .body(Map.of("message", "End date cannot be earlier than start date", "errors", Map.of()));
         }
 
+        String normalizedType = req.getLeaveType().trim().toUpperCase(Locale.ROOT);
+        boolean requiresAttachment = leavePolicyRepository.findByLeaveTypeIgnoreCase(normalizedType)
+                .map(LeavePolicy::getRequiresAttachment)
+                .orElse(false);
+        if (requiresAttachment && (req.getAttachmentUrl() == null || req.getAttachmentUrl().isBlank())) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "A medical certificate is required for this leave type", "errors", Map.of()));
+        }
+
         double days = countNonHolidayDays(req.getEmployeeId(), req.getStartDate(), req.getEndDate());
         if (days <= 0) {
             return ResponseEntity.badRequest()
@@ -87,7 +154,7 @@ public class LeaveWorkflowController {
         }
 
         req.setTotalDays(days);
-        req.setLeaveType(req.getLeaveType().trim().toUpperCase(Locale.ROOT));
+        req.setLeaveType(normalizedType);
         req.setStatus("PENDING");
 
         LeaveRequest saved = leaveRequestRepository.save(req);
@@ -103,7 +170,17 @@ public class LeaveWorkflowController {
                 ? leaveRequestRepository.findByStatusOrderByCreatedAtDesc(status.toUpperCase(Locale.ROOT))
                 : leaveRequestRepository.findAll();
 
-        if (auth != null && !canApproveOrReject(auth)) {
+        if (auth != null) {
+            if (isAdminViewer(auth)) {
+                return ResponseEntity.ok(results);
+            }
+            if (isManagerOnly(auth)) {
+                Set<Long> teamIds = getDirectReportEmployeeIds(auth);
+                results = results.stream()
+                        .filter(lr -> lr.getEmployeeId() != null && teamIds.contains(lr.getEmployeeId()))
+                        .toList();
+                return ResponseEntity.ok(results);
+            }
             Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
             if (self.isEmpty()) {
                 return ResponseEntity.ok(List.of());
@@ -115,6 +192,39 @@ public class LeaveWorkflowController {
         }
 
         return ResponseEntity.ok(results);
+    }
+
+    @GetMapping("/{id}/attachment")
+    public ResponseEntity<?> getLeaveAttachment(@PathVariable Long id, Authentication auth) {
+        LeaveRequest leave = leaveRequestRepository.findById(id).orElse(null);
+        if (leave == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Leave request not found", "errors", Map.of()));
+        }
+
+        if (auth != null && !isAdminViewer(auth)) {
+            if (isManagerOnly(auth)) {
+                if (!isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+                }
+            } else {
+                Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+                if (self.isEmpty() || !self.get().getId().equals(leave.getEmployeeId())) {
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("message", "Access denied to this leave attachment", "errors", Map.of()));
+                }
+            }
+        }
+
+        String rawUrl = leave.getAttachmentUrl();
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "No attachment found for this leave request", "errors", Map.of()));
+        }
+
+        String resolvedUrl = resolveDownloadUrl(rawUrl.trim());
+        return ResponseEntity.ok(Map.of("url", resolvedUrl));
     }
 
     @PostMapping("/{id}/approve")
@@ -130,6 +240,10 @@ public class LeaveWorkflowController {
         if (leave == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Leave request not found", "errors", Map.of()));
+        }
+        if (isManagerOnly(auth) && !isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
         }
         if ("APPROVED".equals(leave.getStatus())) {
             return ResponseEntity.badRequest()
@@ -187,6 +301,10 @@ public class LeaveWorkflowController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Leave request not found", "errors", Map.of()));
         }
+        if (isManagerOnly(auth) && !isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+        }
         if ("REJECTED".equals(leave.getStatus())) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Leave request is already rejected", "errors", Map.of()));
@@ -224,6 +342,33 @@ public class LeaveWorkflowController {
         return ResponseEntity.ok(updated);
     }
 
+    private String resolveDownloadUrl(String rawUrl) {
+        if ("local".equalsIgnoreCase(storageType) || s3Presigner == null) {
+            return rawUrl;
+        }
+        try {
+            String key = rawUrl;
+            if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+                String path = URI.create(rawUrl).getPath();
+                key = path != null && path.startsWith("/") ? path.substring(1) : path;
+            }
+            if (key == null || key.isBlank()) {
+                return rawUrl;
+            }
+            GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(key)
+                    .build();
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(Duration.ofMinutes(15))
+                    .getObjectRequest(getObjectRequest)
+                    .build();
+            return s3Presigner.presignGetObject(presignRequest).url().toString();
+        } catch (Exception ignored) {
+            return rawUrl;
+        }
+    }
+
     private double countNonHolidayDays(Long employeeId, LocalDate startDate, LocalDate endDate) {
         Set<LocalDate> holidayDates = new HashSet<>();
         employeeRepository.findById(employeeId).ifPresent(emp -> {
@@ -246,5 +391,9 @@ public class LeaveWorkflowController {
             }
         }
         return count;
+    }
+
+    private String normalize(String val) {
+        return val == null ? "" : val.trim().toLowerCase(Locale.ROOT);
     }
 }

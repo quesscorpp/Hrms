@@ -10,12 +10,13 @@ import java.time.LocalTime;
 @Service
 public class AttendanceCalculationService {
 
-    // Default 15-minute grace period allowed after shift start
     public static final int GRACE_PERIOD_MINUTES = 15;
     public static final int HALF_DAY_THRESHOLD_MINUTES = 240; // 4 Hours
 
     public void calculateAttendanceMetrics(Attendance attendance, Shift shift) {
         if (shift == null) {
+            attendance.setIsLate(false);
+            attendance.setLateMinutes(0L);
             attendance.setStatus("PRESENT");
             return;
         }
@@ -25,13 +26,17 @@ public class AttendanceCalculationService {
         LocalTime shiftStart = shift.getStartTime();
         LocalTime shiftEnd = shift.getEndTime();
 
-        // 1. Late Arrival Calculation (Shift Start + Shift Grace Period)
+        // 1. Late Arrival & Late Minutes Calculation (Shift Start + Shift Grace Period)
         int graceMinutes = (shift.getGracePeriodMinutes() != null)
                 ? shift.getGracePeriodMinutes()
                 : GRACE_PERIOD_MINUTES;
         LocalTime graceDeadline = shiftStart.plusMinutes(graceMinutes);
         boolean isLate = checkIn != null && checkIn.isAfter(graceDeadline);
+        long lateMinutes = isLate
+                ? Math.max(0L, Duration.between(graceDeadline, checkIn).toMinutes())
+                : 0L;
         attendance.setIsLate(isLate);
+        attendance.setLateMinutes(lateMinutes);
 
         // 2. If employee has not checked out yet
         if (checkOut == null) {
