@@ -72,10 +72,14 @@ public class EmployeeController {
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
     // S-FE1 (Srilekha): own record is never masked (assembler compares the e-mail)
-    public ResponseEntity<EmployeeDTO> getOwnProfile(Authentication authentication) {
-        return employeeService.getEmployeeByEmail(authentication.getName())
-                .map(e -> ResponseEntity.ok(dtoAssembler.toDto(e, authentication)))
-                .orElse(ResponseEntity.notFound().build());
+    public ResponseEntity<?> getOwnProfile(Authentication authentication) {
+        String email = authentication.getName();
+        return employeeService.getEmployeeByEmail(email)
+                .<ResponseEntity<?>>map(e -> ResponseEntity.ok(dtoAssembler.toDto(e, authentication)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                        "message", "No employee record is linked to this login (" + email + "). Ask HR to create one.",
+                        "errorCode", "EMPLOYEE_NOT_LINKED"
+                )));
     }
 
     @Operation(summary = "Update own profile",
@@ -85,9 +89,12 @@ public class EmployeeController {
     public ResponseEntity<?> updateOwnProfile(
             @Valid @RequestBody Employee updates,
             Authentication authentication) {
-        if (employeeService.getEmployeeByEmail(authentication.getName()).isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("message", "Employee profile not found", "errors", Map.of()));
+        String email = authentication.getName();
+        if (employeeService.getEmployeeByEmail(email).isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                    "message", "No employee record is linked to this login (" + email + "). Ask HR to create one.",
+                    "errorCode", "EMPLOYEE_NOT_LINKED"
+            ));
         }
 
         // S-FE1 (Srilekha): DTO in the response; masked placeholders in the request are dropped in EmployeeServiceImpl
@@ -197,6 +204,24 @@ public class EmployeeController {
         }
     }
 
+    @Operation(summary = "Delete employee", description = "SUPER_ADMIN only. Deletes an employee and linked login if no attendance, leave, payroll history or direct reports exist.")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<?> deleteEmployee(@PathVariable Long id, Authentication authentication) {
+        employeeService.deleteEmployee(id, authentication != null ? authentication.getName() : null);
+        return ResponseEntity.ok(Map.of("message", "Employee and linked login deleted successfully"));
+    }
+
+    @Operation(summary = "Deactivate employee", description = "Marks employee INACTIVE and disables the linked login.")
+    @PostMapping("/{id}/deactivate")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> deactivateEmployee(@PathVariable Long id, Authentication authentication) {
+        Employee deactivated = employeeService.deactivateEmployee(id, authentication != null ? authentication.getName() : null);
+        return ResponseEntity.ok(Map.of(
+                "message", "Employee deactivated and login disabled",
+                "employee", dtoAssembler.toDto(deactivated, authentication)
+        ));
+    }
     private boolean isAdminEditor(Authentication authentication) {
         if (authentication == null) return false;
 

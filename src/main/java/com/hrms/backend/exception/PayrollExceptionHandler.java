@@ -41,6 +41,12 @@ public class PayrollExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage(), "RESOURCE_NOT_FOUND", Map.of()));
     }
 
+    @ExceptionHandler(EmployeeNotLinkedException.class)
+    public ResponseEntity<?> handleEmployeeNotLinked(EmployeeNotLinkedException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiResponse.error(ex.getMessage(), ex.getErrorCode(), Map.of()));
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<?> handleResponseStatus(ResponseStatusException ex) {
         String message = ex.getReason() != null ? ex.getReason() : ex.getMessage();

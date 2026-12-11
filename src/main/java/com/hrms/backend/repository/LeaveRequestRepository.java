@@ -13,7 +13,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
     List<LeaveRequest> findByStatusOrderByCreatedAtDesc(String status);
     List<LeaveRequest> findByEmployeeIdAndStatusAndStartDateGreaterThanEqualAndEndDateLessThanEqual(
             Long employeeId, String status, LocalDate startDate, LocalDate endDate);
-	List<LeaveRequest> findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-		        String status, LocalDate monthEnd, LocalDate monthStart);
-
+    List<LeaveRequest> findByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+            String status, LocalDate monthEnd, LocalDate monthStart);
+    boolean existsByEmployeeId(Long employeeId);
 }
