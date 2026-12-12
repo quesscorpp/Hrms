@@ -8,19 +8,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
 public class PayrollBatchService {
 
     private final PayrollBatchRepository payrollBatchRepository;
+    private final AuditTrailService auditTrailService;
 
-    public PayrollBatchService(PayrollBatchRepository payrollBatchRepository) {
+    public PayrollBatchService(PayrollBatchRepository payrollBatchRepository,
+                               AuditTrailService auditTrailService) {
         this.payrollBatchRepository = payrollBatchRepository;
+        this.auditTrailService = auditTrailService;
     }
 
     public List<PayrollBatch> getAllBatches() {
@@ -60,7 +64,19 @@ public class PayrollBatchService {
                     HttpStatus.CONFLICT, "Payroll batch already exists for month: " + payrollMonth);
         }
 
-        return saveVersionedBatch(payrollMonth, 1, createdBy);
+        PayrollBatch saved = saveVersionedBatch(payrollMonth, 1, createdBy);
+
+        Map<String, Object> newState = snapshotBatch(saved);
+        auditTrailService.recordMutation(
+                "PAYROLL_BATCH_CREATED",
+                "PayrollBatch",
+                saved.getId(),
+                null,
+                newState,
+                "Created payroll batch v" + saved.getVersion() + " for " + payrollMonth
+        );
+
+        return saved;
     }
 
     // Task N-23: Creates an immutable new version (v1 -> v2 -> v3) whenever payroll is re-processed
@@ -72,7 +88,19 @@ public class PayrollBatchService {
         Optional<PayrollBatch> latest = payrollBatchRepository.findTopByPayrollMonthOrderByVersionDesc(payrollMonth);
         int nextVersion = latest.map(b -> (b.getVersion() != null ? b.getVersion() : 1) + 1).orElse(1);
 
-        return saveVersionedBatch(payrollMonth, nextVersion, createdBy);
+        PayrollBatch saved = saveVersionedBatch(payrollMonth, nextVersion, createdBy);
+
+        Map<String, Object> newState = snapshotBatch(saved);
+        auditTrailService.recordMutation(
+                "PAYROLL_BATCH_VERSION_CREATED",
+                "PayrollBatch",
+                saved.getId(),
+                null,
+                newState,
+                "Created payroll batch v" + saved.getVersion() + " for " + payrollMonth
+        );
+
+        return saved;
     }
 
     private PayrollBatch saveVersionedBatch(String payrollMonth, int version, String createdBy) {
@@ -118,6 +146,8 @@ public class PayrollBatchService {
                     "Invalid status transition from " + current + " to " + targetStatus);
         }
 
+        Map<String, Object> oldState = snapshotBatch(batch);
+
         batch.setStatus(targetStatus);
         String performedBy = (actor == null || actor.isBlank()) ? "SYSTEM_ADMIN" : actor;
 
@@ -129,6 +159,29 @@ public class PayrollBatchService {
             batch.setLockedAt(LocalDateTime.now());
         }
 
-        return payrollBatchRepository.save(batch);
+        PayrollBatch saved = payrollBatchRepository.save(batch);
+        Map<String, Object> newState = snapshotBatch(saved);
+
+        auditTrailService.recordMutation(
+                "PAYROLL_BATCH_STATUS_" + targetStatus.name(),
+                "PayrollBatch",
+                saved.getId(),
+                oldState,
+                newState,
+                "Batch " + saved.getId() + " (" + saved.getPayrollMonth() + ") transitioned from " + current + " to " + targetStatus
+        );
+
+        return saved;
+    }
+
+    private Map<String, Object> snapshotBatch(PayrollBatch batch) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", batch.getId());
+        map.put("payrollMonth", batch.getPayrollMonth());
+        map.put("version", batch.getVersion());
+        map.put("status", batch.getStatus());
+        map.put("approvedBy", batch.getApprovedBy());
+        map.put("lockedBy", batch.getLockedBy());
+        return map;
     }
 }
