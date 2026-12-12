@@ -14,11 +14,20 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class AssetService {
+
+    private static final String HANDOVER_APPROVED_MARKER = "[HANDOVER_APPROVED";
 
     private final AssetRepository assetRepository;
     private final AssetHistoryRepository assetHistoryRepository;
@@ -175,6 +184,138 @@ public class AssetService {
     }
 
     @Transactional
+    public Asset requestHandover(Long assetId, Long employeeId, String conditionStatus, String handoverNotes, String actor) {
+        if (employeeId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "employeeId is required");
+        }
+        Asset asset = getAsset(assetId);
+        if (!"AVAILABLE".equalsIgnoreCase(asset.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Asset " + asset.getAssetTag() + " cannot start handover from status " + asset.getStatus());
+        }
+
+        Employee employee = employeeRepository.findById(employeeId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found: " + employeeId));
+
+        if (employee.getStatus() != null && !"ACTIVE".equalsIgnoreCase(employee.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Cannot hand over asset to non-active employee (status=" + employee.getStatus() + ")");
+        }
+
+        String effectiveCondition = normalizeCondition(conditionStatus, asset.getConditionStatus());
+        asset.setStatus("PENDING_HANDOVER");
+        asset.setAssignedEmployeeId(employee.getId());
+        asset.setAssignedAt(LocalDateTime.now());
+        asset.setConditionStatus(effectiveCondition);
+        asset.setHandoverNotes(handoverNotes != null ? handoverNotes.trim() : null);
+        asset.setReturnedAt(null);
+        asset.setReturnCondition(null);
+        asset.setUpdatedAt(LocalDateTime.now());
+
+        Asset saved = assetRepository.save(asset);
+        assetHistoryRepository.save(new AssetHistory(
+                saved.getId(), employee.getId(), "HANDOVER_REQUESTED", effectiveCondition,
+                handoverNotes != null ? handoverNotes.trim() : "Handover awaiting manager approval",
+                resolveActor(actor)));
+        auditLogRepository.save(new AuditLog(
+                "ASSET_HANDOVER_REQUESTED", "Asset", saved.getId(), resolveActor(actor),
+                "Requested handover of asset " + saved.getAssetTag() + " to employeeId=" + employee.getId()));
+        return saved;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Object> listPendingHandovers() {
+        List<Asset> candidates = new ArrayList<>();
+        candidates.addAll(assetRepository.findByStatusIgnoreCaseOrderByUpdatedAtDesc("PENDING_HANDOVER"));
+        for (Asset assigned : assetRepository.findByStatusIgnoreCaseOrderByUpdatedAtDesc("ASSIGNED")) {
+            String notes = assigned.getHandoverNotes();
+            if (assigned.getAssignedEmployeeId() != null
+                    && (notes == null || !notes.contains(HANDOVER_APPROVED_MARKER))) {
+                candidates.add(assigned);
+            }
+        }
+
+        Set<Long> employeeIds = candidates.stream()
+                .map(Asset::getAssignedEmployeeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, String> employeeNames = new HashMap<>();
+        if (!employeeIds.isEmpty()) {
+            employeeRepository.findAllById(employeeIds).forEach(emp -> {
+                String full = ((emp.getFirstName() != null ? emp.getFirstName().trim() : "") + " "
+                        + (emp.getLastName() != null ? emp.getLastName().trim() : "")).trim();
+                employeeNames.put(emp.getId(), full);
+            });
+        }
+
+        List<Object> result = new ArrayList<>();
+        for (Asset asset : candidates) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", asset.getId());
+            item.put("assetId", asset.getId());
+            item.put("assetTag", asset.getAssetTag());
+            item.put("assetName", asset.getName());
+            item.put("category", asset.getCategory());
+            item.put("serialNumber", asset.getSerialNumber());
+            item.put("employeeId", asset.getAssignedEmployeeId());
+            item.put("employeeName", employeeNames.getOrDefault(asset.getAssignedEmployeeId(), ""));
+            item.put("status", "PENDING_APPROVAL");
+            item.put("assetStatus", asset.getStatus());
+            item.put("conditionStatus", asset.getConditionStatus());
+            item.put("handoverNotes", asset.getHandoverNotes());
+            item.put("assignedAt", asset.getAssignedAt());
+            item.put("updatedAt", asset.getUpdatedAt());
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional
+    public Asset approveHandover(Long assetId, String comment, String actor) {
+        Asset asset = getAsset(assetId);
+        boolean validStatus = "PENDING_HANDOVER".equalsIgnoreCase(asset.getStatus())
+                || "ASSIGNED".equalsIgnoreCase(asset.getStatus());
+        if (!validStatus || asset.getAssignedEmployeeId() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Asset " + asset.getAssetTag() + " has no pending handover to approve");
+        }
+        if (asset.getHandoverNotes() != null && asset.getHandoverNotes().contains(HANDOVER_APPROVED_MARKER)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Asset handover for " + asset.getAssetTag() + " is already approved");
+        }
+
+        String resolvedActor = resolveActor(actor);
+        String approvalStamp = HANDOVER_APPROVED_MARKER + " by " + resolvedActor + "]"
+                + (comment != null && !comment.isBlank() ? " " + comment.trim() : "");
+        String existingNotes = asset.getHandoverNotes();
+        String updatedNotes = (existingNotes == null || existingNotes.isBlank())
+                ? approvalStamp
+                : existingNotes.trim() + " | " + approvalStamp;
+
+        asset.setStatus("ASSIGNED");
+        if (asset.getAssignedAt() == null) {
+            asset.setAssignedAt(LocalDateTime.now());
+        }
+        asset.setHandoverNotes(updatedNotes);
+        asset.setUpdatedAt(LocalDateTime.now());
+
+        Asset saved = assetRepository.save(asset);
+        assetHistoryRepository.save(new AssetHistory(
+                saved.getId(), saved.getAssignedEmployeeId(), "HANDOVER_APPROVED", saved.getConditionStatus(),
+                comment != null && !comment.isBlank() ? comment.trim() : "Handover approved by manager",
+                resolvedActor));
+        auditLogRepository.save(new AuditLog(
+                "ASSET_HANDOVER_APPROVED", "Asset", saved.getId(), resolvedActor,
+                "Approved handover of asset " + saved.getAssetTag() + " for employeeId=" + saved.getAssignedEmployeeId()));
+        return saved;
+    }
+
+    @Transactional
     public Asset returnAsset(Long assetId, String returnCondition, String notes, String actor) {
         Asset asset = getAsset(assetId);
         if (!"ASSIGNED".equalsIgnoreCase(asset.getStatus()) || asset.getAssignedEmployeeId() == null) {
@@ -191,6 +332,7 @@ public class AssetService {
         asset.setReturnCondition(effectiveCondition);
         asset.setConditionStatus(effectiveCondition);
         asset.setStatus("DAMAGED".equalsIgnoreCase(effectiveCondition) ? "MAINTENANCE" : "AVAILABLE");
+        asset.setHandoverNotes(null);
         asset.setUpdatedAt(LocalDateTime.now());
 
         Asset saved = assetRepository.save(asset);
@@ -204,12 +346,12 @@ public class AssetService {
         return saved;
     }
 
-    // N-5.1 Guard: Block deletion with 409 Conflict if assigned to an active employee
     @Transactional
     public void deleteAsset(Long assetId, String actor) {
         Asset asset = getAsset(assetId);
 
-        if ("ASSIGNED".equalsIgnoreCase(asset.getStatus()) && asset.getAssignedEmployeeId() != null) {
+        if (("ASSIGNED".equalsIgnoreCase(asset.getStatus()) || "PENDING_HANDOVER".equalsIgnoreCase(asset.getStatus()))
+                && asset.getAssignedEmployeeId() != null) {
             Employee assignee = employeeRepository.findById(asset.getAssignedEmployeeId()).orElse(null);
             boolean isActive = assignee == null || assignee.getStatus() == null
                     || "ACTIVE".equalsIgnoreCase(assignee.getStatus());
@@ -223,7 +365,7 @@ public class AssetService {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Cannot delete asset " + asset.getAssetTag()
-                            + " while status is ASSIGNED. Process asset return first.");
+                            + " while status is " + asset.getStatus() + ". Process asset return first.");
         }
 
         assetRepository.delete(asset);

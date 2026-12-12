@@ -40,6 +40,24 @@ public class AssetController {
         return ResponseEntity.ok(assetService.listAssets(status, employeeId));
     }
 
+    @Operation(summary = "List asset handovers waiting for manager approval")
+    @GetMapping("/handovers/pending")
+    @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'IT_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> listPendingHandovers() {
+        return ResponseEntity.ok(assetService.listPendingHandovers());
+    }
+
+    @Operation(summary = "Approve a pending asset handover")
+    @PostMapping("/handovers/{id}/approve")
+    @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'IT_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> approveHandover(@PathVariable Long id,
+                                             @RequestBody(required = false) Map<String, Object> payload,
+                                             Authentication auth) {
+        String comment = payload != null && payload.get("comment") != null
+                ? payload.get("comment").toString() : null;
+        return ResponseEntity.ok(assetService.approveHandover(id, comment, resolveActor(auth)));
+    }
+
     @Operation(summary = "Get asset by ID")
     @GetMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
@@ -66,6 +84,18 @@ public class AssetController {
         String condition = payload.get("conditionStatus") != null ? payload.get("conditionStatus").toString() : null;
         String notes = payload.get("handoverNotes") != null ? payload.get("handoverNotes").toString() : null;
         return ResponseEntity.ok(assetService.assignAsset(id, employeeId, condition, notes, resolveActor(auth)));
+    }
+
+    @Operation(summary = "Request an asset handover for manager approval")
+    @PostMapping("/{id}/request-handover")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'IT_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> requestHandover(@PathVariable Long id,
+                                             @RequestBody Map<String, Object> payload,
+                                             Authentication auth) {
+        Long employeeId = payload.get("employeeId") instanceof Number n ? n.longValue() : null;
+        String condition = payload.get("conditionStatus") != null ? payload.get("conditionStatus").toString() : null;
+        String notes = payload.get("handoverNotes") != null ? payload.get("handoverNotes").toString() : null;
+        return ResponseEntity.ok(assetService.requestHandover(id, employeeId, condition, notes, resolveActor(auth)));
     }
 
     @Operation(summary = "Record asset return and condition inspection")

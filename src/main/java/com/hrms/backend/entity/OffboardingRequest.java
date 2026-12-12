@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Entity
 @Table(name = "offboarding_requests")
@@ -19,6 +20,15 @@ public class OffboardingRequest {
     @Column(name = "employee_id", nullable = false)
     private Long employeeId;
 
+    @Transient
+    private String employeeName;
+
+    @Transient
+    private String kanbanStatus;
+
+    @Transient
+    private List<String> blockers;
+
     @Column(name = "resignation_date", nullable = false)
     private LocalDate resignationDate;
 
@@ -29,7 +39,7 @@ public class OffboardingRequest {
     private String reason;
 
     @Column(nullable = false, length = 30)
-    private String status = "INITIATED"; // INITIATED, IN_PROGRESS, CLEARANCE_PENDING, READY_FOR_FNF, COMPLETED, CANCELLED
+    private String status = "INITIATED";
 
     @Column(name = "it_clearance_status", nullable = false, length = 20)
     private String itClearanceStatus = "PENDING";
@@ -100,10 +110,22 @@ public class OffboardingRequest {
     public void setOrganizationId(Long organizationId) { this.organizationId = organizationId; }
     public Long getEmployeeId() { return employeeId; }
     public void setEmployeeId(Long employeeId) { this.employeeId = employeeId; }
+    public String getEmployeeName() { return employeeName; }
+    public void setEmployeeName(String employeeName) { this.employeeName = employeeName; }
+    public String getKanbanStatus() { return kanbanStatus; }
+    public void setKanbanStatus(String kanbanStatus) { this.kanbanStatus = kanbanStatus; }
+    public List<String> getBlockers() { return blockers; }
+    public void setBlockers(List<String> blockers) { this.blockers = blockers; }
     public LocalDate getResignationDate() { return resignationDate; }
     public void setResignationDate(LocalDate resignationDate) { this.resignationDate = resignationDate; }
     public LocalDate getLastWorkingDay() { return lastWorkingDay; }
     public void setLastWorkingDay(LocalDate lastWorkingDay) { this.lastWorkingDay = lastWorkingDay; }
+    public LocalDate getExitDate() { return lastWorkingDay; }
+    public void setExitDate(LocalDate exitDate) {
+        if (this.lastWorkingDay == null) {
+            this.lastWorkingDay = exitDate;
+        }
+    }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
     public String getStatus() { return status; }

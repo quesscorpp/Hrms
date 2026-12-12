@@ -21,24 +21,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Naresh's handler, kept in place (same package, same handlers).
- *
- * T-FE1 (Tintu) changes, each marked below:
- *  1. build() now returns the standard ApiResponse error envelope
- *     (success=false, message, errorCode, details, timestamp, plus "errors" alias).
- *  2. New handlers: unreadable JSON body, wrong parameter type, unknown URL, wrong HTTP method.
- *     Before, an unknown URL fell into handleAll and came back as 500.
- *  3. handleAll no longer sends ex.getMessage() to the browser (it can contain SQL or class names);
- *     the real error is logged with the requestId from RequestIdFilter instead.
- *
- * PayrollValidationException and ResourceNotFoundException are handled in
- * com.hrms.backend.exception.PayrollExceptionHandler (it runs first).
- */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // T-FE1: logger for the 500 handler
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(FieldValidationException.class)
@@ -66,6 +51,10 @@ public class GlobalExceptionHandler {
             return build(HttpStatus.BAD_REQUEST, "Employee code already exists", "DUPLICATE_EMPLOYEE_CODE",
                     Map.of("employeeCode", List.of("Employee code already exists")));
         }
+        if (root != null && root.toLowerCase().contains("email")) {
+            return build(HttpStatus.CONFLICT, "A user with this email already exists", "DUPLICATE_EMAIL",
+                    Map.of("email", List.of("A user with this email already exists")));
+        }
         return build(HttpStatus.BAD_REQUEST, "Database constraint violation", "DATA_INTEGRITY", Map.of());
     }
 
@@ -73,8 +62,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> handleAccessDenied(AccessDeniedException ex) {
         return build(HttpStatus.FORBIDDEN, "You do not have permission to perform this action", "FORBIDDEN", Map.of());
     }
-
-    // ---- T-FE1 (Tintu): new handlers --------------------------------------------------------
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<?> handleUnreadableBody(HttpMessageNotReadableException ex) {
@@ -99,18 +86,14 @@ public class GlobalExceptionHandler {
                 "METHOD_NOT_ALLOWED", Map.of());
     }
 
-    // ---- last resort ---------------------------------------------------------------------------
-
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleAll(Exception ex) {
-        // T-FE1: was build(500, ex.getMessage(), ...) - the raw message must not reach the browser.
         log.error("Unhandled exception", ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Something went wrong on the server. Please try again or contact support.",
                 "INTERNAL_ERROR", Map.of());
     }
 
-    // T-FE1: was a Map with message + errors; now the ApiResponse envelope (still has message + errors).
     private ResponseEntity<?> build(HttpStatus status, String message, String errorCode,
                                     Map<String, List<String>> errors) {
         return ResponseEntity.status(status).body(ApiResponse.error(message, errorCode, errors));

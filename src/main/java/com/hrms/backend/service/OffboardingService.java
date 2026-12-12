@@ -1,5 +1,6 @@
 package com.hrms.backend.service;
 
+import com.hrms.backend.entity.Asset;
 import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.OffboardingRequest;
@@ -17,9 +18,14 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class OffboardingService {
@@ -93,7 +99,6 @@ public class OffboardingService {
         OffboardingRequest req = getRequest(id);
         assertMutable(req);
 
-        // Read-only handover notes once submitted
         if (req.getHandoverSubmittedAt() != null) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -171,7 +176,6 @@ public class OffboardingService {
         return saved;
     }
 
-    // N-5.3 Hard Blocker: Blocks F&F settlement with 409 Conflict if IT/Finance clearance is pending or assets are unreturned
     @Transactional
     public OffboardingRequest settleFnf(Long id, BigDecimal fnfAmount, String actor) {
         OffboardingRequest req = getRequest(id);
@@ -181,7 +185,7 @@ public class OffboardingService {
         if (!blockers.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "F&F settlement blocked — incomplete clearances: " + String.join("; ", blockers));
+                    "F&F settlement blocked - incomplete clearances: " + String.join("; ", blockers));
         }
 
         if (fnfAmount != null && fnfAmount.compareTo(BigDecimal.ZERO) < 0) {
@@ -208,6 +212,81 @@ public class OffboardingService {
         return saved;
     }
 
+    @Transactional
+    public Map<String, Object> updateKanbanStatus(Long id, String targetStatus, String actor) {
+        if (targetStatus == null || targetStatus.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status is required");
+        }
+        String normalized = targetStatus.trim().toUpperCase(Locale.ROOT);
+        OffboardingRequest req = getRequest(id);
+        assertMutable(req);
+        String resolvedActor = resolveActor(actor);
+
+        switch (normalized) {
+            case "HR_PENDING" -> {
+                req.setStatus("HR_PENDING");
+                req.setUpdatedAt(LocalDateTime.now());
+                req = offboardingRepository.save(req);
+            }
+            case "IT_PENDING" -> {
+                if (!"CLEARED".equalsIgnoreCase(req.getManagerClearanceStatus())) {
+                    req.setManagerClearanceStatus("CLEARED");
+                    req.setManagerClearedBy(resolvedActor);
+                    req.setManagerClearedAt(LocalDateTime.now());
+                }
+                req.setStatus("IT_PENDING");
+                req.setUpdatedAt(LocalDateTime.now());
+                req = offboardingRepository.save(req);
+            }
+            case "FINANCE_PENDING" -> {
+                if (!"CLEARED".equalsIgnoreCase(req.getManagerClearanceStatus())) {
+                    req.setManagerClearanceStatus("CLEARED");
+                    req.setManagerClearedBy(resolvedActor);
+                    req.setManagerClearedAt(LocalDateTime.now());
+                }
+                if (!"CLEARED".equalsIgnoreCase(req.getItClearanceStatus())) {
+                    req.setItClearanceStatus("CLEARED");
+                    req.setItClearedBy(resolvedActor);
+                    req.setItClearedAt(LocalDateTime.now());
+                }
+                req.setStatus("FINANCE_PENDING");
+                req.setUpdatedAt(LocalDateTime.now());
+                req = offboardingRepository.save(req);
+            }
+            case "COMPLETED" -> {
+                List<String> preBlockers = new ArrayList<>();
+                if (!"CLEARED".equalsIgnoreCase(req.getItClearanceStatus())) {
+                    preBlockers.add("IT clearance is PENDING");
+                }
+                preBlockers.addAll(computeAssetBlockers(req.getEmployeeId()));
+                if (!preBlockers.isEmpty()) {
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Cannot complete offboarding - blockers: " + String.join("; ", preBlockers));
+                }
+                if (!"CLEARED".equalsIgnoreCase(req.getFinanceClearanceStatus())) {
+                    req.setFinanceClearanceStatus("CLEARED");
+                    req.setFinanceClearedBy(resolvedActor);
+                    req.setFinanceClearedAt(LocalDateTime.now());
+                    offboardingRepository.save(req);
+                }
+                req = settleFnf(id, req.getFnfAmount(), resolvedActor);
+            }
+            default -> throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Unsupported status: " + normalized + " (allowed: HR_PENDING, IT_PENDING, FINANCE_PENDING, COMPLETED)");
+        }
+
+        auditLogRepository.save(new AuditLog(
+                "OFFBOARDING_STATUS_UPDATED", "OffboardingRequest", req.getId(), resolvedActor,
+                "Updated offboarding status to " + normalized));
+
+        String empName = employeeRepository.findById(req.getEmployeeId())
+                .map(this::formatEmployeeName)
+                .orElse("");
+        return toKanbanCard(req, empName);
+    }
+
     @Transactional(readOnly = true)
     public List<String> computeFnfBlockers(OffboardingRequest req) {
         List<String> blockers = new ArrayList<>();
@@ -217,11 +296,21 @@ public class OffboardingService {
         if (!"CLEARED".equalsIgnoreCase(req.getFinanceClearanceStatus())) {
             blockers.add("Finance clearance is PENDING");
         }
-        long unreturnedAssets = assetRepository.countByAssignedEmployeeIdAndStatusIgnoreCase(req.getEmployeeId(), "ASSIGNED");
-        if (unreturnedAssets > 0) {
-            blockers.add("Employee still holds " + unreturnedAssets + " unreturned asset(s)");
-        }
+        blockers.addAll(computeAssetBlockers(req.getEmployeeId()));
         return blockers;
+    }
+
+    private List<String> computeAssetBlockers(Long employeeId) {
+        List<String> assetBlockers = new ArrayList<>();
+        List<Asset> assigned = assetRepository.findByAssignedEmployeeIdOrderByUpdatedAtDesc(employeeId);
+        for (Asset asset : assigned) {
+            if ("ASSIGNED".equalsIgnoreCase(asset.getStatus()) || "PENDING_HANDOVER".equalsIgnoreCase(asset.getStatus())) {
+                String label = (asset.getName() != null && !asset.getName().isBlank())
+                        ? asset.getName() : "Asset " + asset.getAssetTag();
+                assetBlockers.add(label + " not returned (unreturned asset)");
+            }
+        }
+        return assetBlockers;
     }
 
     @Transactional(readOnly = true)
@@ -248,6 +337,35 @@ public class OffboardingService {
     }
 
     @Transactional(readOnly = true)
+    public List<Object> listKanbanCards(String statusFilter) {
+        List<OffboardingRequest> all = offboardingRepository.findAllByOrderByCreatedAtDesc();
+
+        Set<Long> employeeIds = all.stream()
+                .map(OffboardingRequest::getEmployeeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, String> names = new HashMap<>();
+        if (!employeeIds.isEmpty()) {
+            employeeRepository.findAllById(employeeIds)
+                    .forEach(emp -> names.put(emp.getId(), formatEmployeeName(emp)));
+        }
+
+        List<Object> cards = new ArrayList<>();
+        for (OffboardingRequest req : all) {
+            String kanbanStatus = computeKanbanStatus(req);
+            if (statusFilter != null && !statusFilter.isBlank()) {
+                String f = statusFilter.trim();
+                if (!f.equalsIgnoreCase(kanbanStatus) && !f.equalsIgnoreCase(req.getStatus())) {
+                    continue;
+                }
+            }
+            cards.add(toKanbanCard(req, names.getOrDefault(req.getEmployeeId(), "")));
+        }
+        return cards;
+    }
+
+    @Transactional(readOnly = true)
     public OffboardingRequest getRequest(Long id) {
         return offboardingRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Offboarding request not found: " + id));
@@ -257,6 +375,60 @@ public class OffboardingService {
     public OffboardingRequest getByEmployee(Long employeeId) {
         return offboardingRepository.findTopByEmployeeIdOrderByCreatedAtDesc(employeeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No offboarding record for employee: " + employeeId));
+    }
+
+    public String computeKanbanStatus(OffboardingRequest req) {
+        if ("COMPLETED".equalsIgnoreCase(req.getStatus())) {
+            return "COMPLETED";
+        }
+        if ("HR_PENDING".equalsIgnoreCase(req.getStatus())) {
+            return "HR_PENDING";
+        }
+        if ("IT_PENDING".equalsIgnoreCase(req.getStatus())) {
+            return "IT_PENDING";
+        }
+        if ("FINANCE_PENDING".equalsIgnoreCase(req.getStatus())) {
+            return "FINANCE_PENDING";
+        }
+        if ("INITIATED".equalsIgnoreCase(req.getStatus())
+                && !"CLEARED".equalsIgnoreCase(req.getManagerClearanceStatus())
+                && !"CLEARED".equalsIgnoreCase(req.getItClearanceStatus())
+                && !"CLEARED".equalsIgnoreCase(req.getFinanceClearanceStatus())) {
+            return "HR_PENDING";
+        }
+        if (!"CLEARED".equalsIgnoreCase(req.getItClearanceStatus())) {
+            return "IT_PENDING";
+        }
+        return "FINANCE_PENDING";
+    }
+
+    private Map<String, Object> toKanbanCard(OffboardingRequest req, String employeeName) {
+        Map<String, Object> card = new LinkedHashMap<>();
+        card.put("id", req.getId());
+        card.put("organizationId", req.getOrganizationId());
+        card.put("employeeId", req.getEmployeeId());
+        card.put("employeeName", employeeName);
+        card.put("resignationDate", req.getResignationDate());
+        card.put("lastWorkingDay", req.getLastWorkingDay());
+        card.put("exitDate", req.getLastWorkingDay());
+        card.put("reason", req.getReason());
+        card.put("status", computeKanbanStatus(req));
+        card.put("workflowStatus", req.getStatus());
+        card.put("itClearanceStatus", req.getItClearanceStatus());
+        card.put("financeClearanceStatus", req.getFinanceClearanceStatus());
+        card.put("managerClearanceStatus", req.getManagerClearanceStatus());
+        card.put("fnfSettled", req.getFnfSettled());
+        card.put("fnfAmount", req.getFnfAmount());
+        card.put("blockers", computeFnfBlockers(req));
+        card.put("createdAt", req.getCreatedAt());
+        card.put("updatedAt", req.getUpdatedAt());
+        return card;
+    }
+
+    private String formatEmployeeName(Employee emp) {
+        String first = emp.getFirstName() != null ? emp.getFirstName().trim() : "";
+        String last = emp.getLastName() != null ? emp.getLastName().trim() : "";
+        return (first + " " + last).trim();
     }
 
     private void refreshWorkflowStatus(OffboardingRequest req) {

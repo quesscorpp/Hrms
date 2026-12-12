@@ -1,13 +1,17 @@
 package com.hrms.backend.controller;
 
+import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.service.FeatureFlagService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -18,9 +22,20 @@ import java.util.Map;
 public class FeatureFlagController {
 
     private final FeatureFlagService featureFlagService;
+    private final EmployeeRepository employeeRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public FeatureFlagController(FeatureFlagService featureFlagService) {
+        this(featureFlagService, null, null);
+    }
+
+    @Autowired
+    public FeatureFlagController(FeatureFlagService featureFlagService,
+                                 EmployeeRepository employeeRepository,
+                                 JdbcTemplate jdbcTemplate) {
         this.featureFlagService = featureFlagService;
+        this.employeeRepository = employeeRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Operation(summary = "Get effective feature flags for an organization")
@@ -31,6 +46,18 @@ public class FeatureFlagController {
                 "organizationId", organizationId,
                 "flags", featureFlagService.getEffectiveFlags(organizationId)
         ));
+    }
+
+    @Operation(summary = "Get feature flags for the logged-in user's organization")
+    @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> getMyOrganizationFlags(Authentication auth) {
+        Long orgId = resolveOrganizationId(auth);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("organizationId", orgId);
+        response.put("flags", featureFlagService.getEffectiveFlags(orgId));
+        response.put("items", featureFlagService.getDetailedFlags(orgId));
+        return ResponseEntity.ok(response);
     }
 
     @Operation(summary = "Check whether a specific feature flag is enabled for an organization")
@@ -61,5 +88,37 @@ public class FeatureFlagController {
         String description = payload.get("description") != null ? payload.get("description").toString() : null;
         String actor = (auth != null && auth.getName() != null) ? auth.getName() : "SYSTEM";
         return ResponseEntity.ok(featureFlagService.setFlag(organizationId, flagKey, enabled, description, actor));
+    }
+
+    private Long resolveOrganizationId(Authentication auth) {
+        String email = (auth != null && auth.getName() != null) ? auth.getName().trim() : "";
+        if (!email.isEmpty() && employeeRepository != null) {
+            Long fromEmp = employeeRepository.findFirstByEmailIgnoreCase(email)
+                    .map(e -> e.getOrganization() != null ? e.getOrganization().getId() : null)
+                    .orElse(null);
+            if (fromEmp != null) {
+                return fromEmp;
+            }
+        }
+        if (!email.isEmpty() && jdbcTemplate != null) {
+            try {
+                Long fromUser = jdbcTemplate.queryForObject(
+                        "SELECT organization_id FROM users WHERE LOWER(email) = LOWER(?)", Long.class, email);
+                if (fromUser != null) {
+                    return fromUser;
+                }
+            } catch (Exception ignored) {
+                // fall through
+            }
+            try {
+                Long firstOrg = jdbcTemplate.queryForObject("SELECT id FROM organizations ORDER BY id ASC LIMIT 1", Long.class);
+                if (firstOrg != null) {
+                    return firstOrg;
+                }
+            } catch (Exception ignored) {
+                // fall through
+            }
+        }
+        return 1L;
     }
 }
