@@ -283,9 +283,9 @@ public class PayrollController {
                 : "Manual payroll adjustment";
 
         Map<String, Object> prevSnapshot = Map.of(
-                "grossSalary", oldGross,
-                "totalDeductions", oldDeductions,
-                "netSalary", oldNet
+                "grossSalary", BigDecimal.valueOf(oldGross).setScale(2, RoundingMode.HALF_UP),
+                "totalDeductions", BigDecimal.valueOf(oldDeductions).setScale(2, RoundingMode.HALF_UP),
+                "netSalary", BigDecimal.valueOf(oldNet).setScale(2, RoundingMode.HALF_UP)
         );
 
         payroll.setGrossSalary(newGross);
@@ -294,9 +294,9 @@ public class PayrollController {
         Payroll updated = payrollRepository.save(payroll);
 
         Map<String, Object> newSnapshot = Map.of(
-                "grossSalary", newGross,
-                "totalDeductions", newDeductions,
-                "netSalary", newNet
+                "grossSalary", BigDecimal.valueOf(newGross).setScale(2, RoundingMode.HALF_UP),
+                "totalDeductions", BigDecimal.valueOf(newDeductions).setScale(2, RoundingMode.HALF_UP),
+                "netSalary", BigDecimal.valueOf(newNet).setScale(2, RoundingMode.HALF_UP)
         );
 
         String actor = (auth != null && auth.getName() != null && !auth.getName().isBlank())
