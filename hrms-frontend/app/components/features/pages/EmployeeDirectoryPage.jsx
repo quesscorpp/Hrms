@@ -3,14 +3,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Alert from "../Alert.jsx";
+import ExportOptionsModal from "../../ExportOptionsModal";
 import StatusBadge from "../StatusBadge.jsx";
 import { useSession } from "../../../../services/features/utils/useSession.js";
-import { getEmployees, deleteEmployee, deactivateEmployee } from "../../../../services/features/employeeService.js";
+import { getEmployeesPage, deleteEmployee, deactivateEmployee } from "../../../../services/features/employeeService.js";
+import { request } from "../../../../services/api.js";
+import { ENDPOINTS } from "../../../../services/endpoints.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 
 // The API does not send department/designation yet, so show "—" until it does.
 const text = (v) => (typeof v === "object" && v !== null ? v.name : v) || "—";
+
+const PAGE_SIZE = 20; // S-03: rows per page (the backend sends only this many)
 
 export default function EmployeeDirectoryPage() {
   const [employees, setEmployees] = useState([]);
@@ -18,8 +23,14 @@ export default function EmployeeDirectoryPage() {
   const [dept, setDept] = useState(""); // S-37 department filter
   const [statusFilter, setStatusFilter] = useState(""); // S-37 status filter
   // S-01: paging + sorting (page is reset inside the change handlers, no effect needed)
-  const PAGE_SIZE = 10;
+  const [serverPaged, setServerPaged] = useState(false); // true when the backend sends { content, totalElements }
+  const [serverTotal, setServerTotal] = useState(0);
+  const [serverPages, setServerPages] = useState(1);
+  const [deptList, setDeptList] = useState([]); // [{ id, name }] for the department dropdown
+  const [search, setSearch] = useState(""); // query, delayed 350 ms so we do not call the API on every key
   const [page, setPage] = useState(1);
+  const [exportOpen, setExportOpen] = useState(false); // S-08 export modal
+  const [exportRows, setExportRows] = useState([]);
   const [sort, setSort] = useState({ key: "name", dir: "asc" });
   const { role } = useSession();
   const canAdd = ["SUPER_ADMIN", "HR_ADMIN"].includes(role);
@@ -31,17 +42,28 @@ export default function EmployeeDirectoryPage() {
   const loadEmployees = useCallback(async () => {
     setLoading(true);
     setError("");
-    const result = await callApi(() => getEmployees());
+    // S-03: ask for ONE page; the backend does search/filter/paging, so 1000+ employees stay fast
+    const result = await callApi(() =>
+      getEmployeesPage({ page: page - 1, size: PAGE_SIZE, search, departmentId: dept, status: statusFilter })
+    );
     if (result.ok) {
       const d = result.data;
-      setEmployees(Array.isArray(d) ? d : d?.content ?? []);
+      if (Array.isArray(d)) {
+        setServerPaged(false); // old backend: plain list, the page filters it itself
+        setEmployees(d);
+      } else {
+        setServerPaged(true);
+        setServerTotal(d?.totalElements ?? 0);
+        setServerPages(d?.totalPages ?? 1);
+        setEmployees(d?.content ?? []);
+      }
     } else if (result.status === 401 || result.status === 403) {
       setError("Access denied. Please login again.");
     } else {
       setError(getErrorMessage(result));
     }
     setLoading(false);
-  }, []);
+  }, [page, search, dept, statusFilter]);
 
   // ----- Delete (Super Admin only) -----
   const handleDelete = async (r) => {
@@ -82,6 +104,21 @@ export default function EmployeeDirectoryPage() {
     });
   }, [loadEmployees]);
 
+  // delay the typed search by 350 ms
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearch((old) => (old === query.trim() ? old : query.trim()));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // department list (id + name) for the dropdown
+  useEffect(() => {
+    request(ENDPOINTS.departments)
+      .then((d) => setDeptList((Array.isArray(d) ? d : d?.content ?? []).map((x) => ({ id: x.id, name: x.name }))))
+      .catch(() => {});
+  }, []);
+
   const rows = useMemo(
     () =>
       employees.map((e) => ({
@@ -98,15 +135,22 @@ export default function EmployeeDirectoryPage() {
 
   // options of the two dropdowns come from the loaded employees
   const departments = useMemo(
-    () => [...new Set(rows.map((r) => r.department).filter((d) => d !== "—"))].sort(),
-    [rows]
+    () =>
+      serverPaged
+        ? deptList.map((d) => ({ value: String(d.id), label: d.name }))
+        : [...new Set(rows.map((r) => r.department).filter((d) => d !== "—"))].sort().map((d) => ({ value: d, label: d })),
+    [rows, serverPaged, deptList]
   );
   const statuses = useMemo(
-    () => [...new Set(rows.map((r) => String(r.status).toUpperCase()).filter((s) => s !== "—"))].sort(),
-    [rows]
+    () =>
+      serverPaged
+        ? ["ACTIVE", "INACTIVE", "TERMINATED"]
+        : [...new Set(rows.map((r) => String(r.status).toUpperCase()).filter((s) => s !== "—"))].sort(),
+    [rows, serverPaged]
   );
 
   const filtered = useMemo(() => {
+    if (serverPaged) return rows; // the backend already filtered
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
       if (dept && r.department !== dept) return false;
@@ -117,9 +161,37 @@ export default function EmployeeDirectoryPage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [rows, query, dept, statusFilter]);
+  }, [rows, query, dept, statusFilter, serverPaged]);
 
   const hasFilter = Boolean(query || dept || statusFilter);
+
+  // Export = every employee that matches the filters, not only the 20 on screen
+  const openExport = async () => {
+    setError("");
+    if (!serverPaged) {
+      setExportRows(sorted);
+      return setExportOpen(true);
+    }
+    const all = [];
+    for (let p = 0; p < 20; p += 1) {
+      const res = await callApi(() => getEmployeesPage({ page: p, size: 500, search, departmentId: dept, status: statusFilter }));
+      if (!res.ok) return setError(getErrorMessage(res));
+      all.push(...(res.data?.content ?? []));
+      if (p + 1 >= (res.data?.totalPages ?? 1)) break;
+    }
+    setExportRows(
+      all.map((e) => ({
+        id: e.id,
+        code: e.employeeCode || "—",
+        name: `${e.firstName || ""} ${e.lastName || ""}`.trim() || "—",
+        email: e.email || "",
+        department: text(e.department),
+        designation: text(e.designation),
+        status: e.status || "—",
+      }))
+    );
+    setExportOpen(true);
+  };
 
   // S-01: sort, then show one page of PAGE_SIZE rows
   const sorted = useMemo(() => {
@@ -129,9 +201,10 @@ export default function EmployeeDirectoryPage() {
     );
     return sort.dir === "desc" ? list.reverse() : list;
   }, [filtered, sort]);
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const totalPages = serverPaged ? Math.max(1, serverPages) : Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const pageRows = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pageRows = serverPaged ? sorted : sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const totalCount = serverPaged ? serverTotal : sorted.length;
   const toggleSort = (key) => {
     setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
     setPage(1);
@@ -145,6 +218,15 @@ export default function EmployeeDirectoryPage() {
           <h1 className="text-2xl font-bold text-slate-100">Employee Directory</h1>
           <p className="text-sm text-slate-400">View and manage all employees.</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={openExport}
+          disabled={sorted.length === 0}
+          className="rounded-full bg-white/10 px-5 py-2.5 text-center text-sm font-semibold text-slate-100 transition hover:bg-white/20 disabled:opacity-40"
+        >
+          Export
+        </button>
         {canAdd && (
           <Link
             href="/employees/new"
@@ -153,6 +235,7 @@ export default function EmployeeDirectoryPage() {
             + Add Employee
           </Link>
         )}
+        </div>
       </div>
 
       {/* S-37 search + Department + Status filters */}
@@ -162,20 +245,23 @@ export default function EmployeeDirectoryPage() {
           value={query}
           onChange={(e) => { setQuery(e.target.value); setPage(1); }}
           placeholder="Search by ID, name, email..."
+          aria-label="Search employees by ID, name or email"
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         />
         <select
           value={dept}
+          aria-label="Filter by department"
           onChange={(e) => { setDept(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         >
           <option value="" className="bg-slate-900">All departments</option>
           {departments.map((d) => (
-            <option key={d} value={d} className="bg-slate-900">{d}</option>
+            <option key={d.value} value={d.value} className="bg-slate-900">{d.label}</option>
           ))}
         </select>
         <select
           value={statusFilter}
+          aria-label="Filter by status"
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         >
@@ -296,8 +382,7 @@ export default function EmployeeDirectoryPage() {
       {!loading && filtered.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
           <p>
-            Showing {(safePage - 1) * PAGE_SIZE + 1}-{Math.min(safePage * PAGE_SIZE, sorted.length)} of {sorted.length}
-            {sorted.length !== rows.length ? ` (${rows.length} total)` : ""} employees
+            Showing {(safePage - 1) * PAGE_SIZE + 1}-{(safePage - 1) * PAGE_SIZE + pageRows.length} of {totalCount} employees
           </p>
           <div className="flex items-center gap-2">
             <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}
@@ -308,6 +393,21 @@ export default function EmployeeDirectoryPage() {
           </div>
         </div>
       )}
+      <ExportOptionsModal
+        open={exportOpen}
+        rows={exportRows}
+        columns={[
+          { key: "code", label: "Code" },
+          { key: "name", label: "Name" },
+          { key: "email", label: "Email" },
+          { key: "department", label: "Department" },
+          { key: "designation", label: "Designation" },
+          { key: "status", label: "Status" },
+        ]}
+        fileName="employees"
+        title="Employee directory"
+        onClose={() => setExportOpen(false)}
+      />
     </div>
   );
 }

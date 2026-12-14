@@ -63,7 +63,7 @@ function MasterList({ kind, title, hint }) {
   };
 
   const remove = async (item) => {
-    if (!window.confirm(`Delete "${item.name}"? Employees already using it keep their old value.`)) return;
+    if (!window.confirm(`Delete "${item.name}"? If employees or designations still use it, the system will refuse and tell you why.`)) return;
     await run(() => deleteMaster(kind, item.id), `${item.name} deleted.`);
   };
 

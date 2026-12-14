@@ -3,11 +3,13 @@
 // S-8.1  Advanced reporting (HR Admin / Finance Admin / Super Admin)
 //  - dropdowns: Report type, Department; date range From / To
 //  - custom columns: tick the columns you want (table + exports use only those)
-//  - chart: counts per value of any column (small SVG bar chart, no extra package needed)
+//  - chart: Chart.js bar chart, counts per value of any column
 //  - virtual scrolling: only the ~20 visible rows exist in the page, so 50,000 rows do not lag
-//  - Export Excel (.xlsx) and Export PDF (print dialog -> "Save as PDF")
+//  - Export modal: PDF (print -> "Save as PDF"), Excel (.xlsx) or CSV, with column choice
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from "chart.js";
+import { Bar } from "react-chartjs-2";
+import ExportOptionsModal from "../components/ExportOptionsModal";
 import MainLayout from "../components/MainLayout";
 import Alert from "../components/common/Alert";
 import { getDepartments, getReportPage } from "@/services/workflowService";
@@ -20,6 +22,9 @@ const MAX_PAGES = 40; // safety stop: 40 x 500 = 20,000 rows
 
 const cell = (v) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
+// S-07  Chart.js bar chart: number of records for each value of the chosen column
+ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
+
 function BarChart({ rows, column }) {
   const data = useMemo(() => {
     const counts = {};
@@ -30,17 +35,24 @@ function BarChart({ rows, column }) {
     return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
   }, [rows, column]);
   if (!data.length) return null;
-  const max = Math.max(...data.map((d) => d[1]));
   return (
-    <svg role="img" aria-label={`Count of records by ${column}`} viewBox={`0 0 600 ${data.length * 28 + 8}`} className="w-full">
-      {data.map(([label, n], i) => (
-        <g key={label} transform={`translate(0 ${i * 28 + 4})`}>
-          <text x="0" y="16" fontSize="12" fill="#94a3b8">{label.length > 22 ? `${label.slice(0, 21)}…` : label}</text>
-          <rect x="170" y="2" width={Math.max(2, (n / max) * 380)} height="18" rx="4" fill="#38bdf8" />
-          <text x={176 + (n / max) * 380} y="16" fontSize="12" fill="#e2e8f0">{n}</text>
-        </g>
-      ))}
-    </svg>
+    <div className="h-64" role="img" aria-label={`Count of records by ${column}`}>
+      <Bar
+        data={{
+          labels: data.map((d) => (d[0].length > 22 ? `${d[0].slice(0, 21)}…` : d[0])),
+          datasets: [{ label: `Records by ${column}`, data: data.map((d) => d[1]), backgroundColor: "#38bdf8", borderRadius: 6 }],
+        }}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: "#94a3b8" }, grid: { display: false } },
+            y: { beginAtZero: true, ticks: { color: "#94a3b8", precision: 0 }, grid: { color: "rgba(148,163,184,.15)" } },
+          },
+        }}
+      />
+    </div>
   );
 }
 
@@ -57,6 +69,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
+  const [exportOpen, setExportOpen] = useState(false);
   const box = useRef(null);
 
   useEffect(() => {
@@ -100,30 +113,6 @@ export default function ReportsPage() {
   const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 5);
   const end = Math.min(rows.length, start + Math.ceil(VIEW_H / ROW_H) + 10);
   const visible = rows.slice(start, end);
-
-  const exportExcel = () => {
-    const data = rows.map((r) => Object.fromEntries(cols.map((c) => [c, r[c]])));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), "Report");
-    XLSX.writeFile(wb, `${type.toLowerCase()}-report.xlsx`);
-  };
-
-  const exportPdf = () => {
-    const esc = (s) => cell(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    const html = `<html><head><title>${type} report</title><style>
-      body{font-family:Arial;font-size:11px}table{border-collapse:collapse;width:100%}
-      th,td{border:1px solid #999;padding:4px;text-align:left}th{background:#eee}</style></head><body>
-      <h2>${type} report</h2><p>${from || "any"} to ${to || "any"} - ${rows.length} records</p>
-      <table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
-      ${rows.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("")}
-      </tbody></table></body></html>`;
-    const w = window.open("", "_blank");
-    if (!w) return setError("The browser blocked the print window. Allow pop-ups and try again.");
-    w.document.write(html);
-    w.document.close();
-    w.focus();
-    w.print(); // choose "Save as PDF" in the print dialog
-  };
 
   if (ready && !ROLES.includes(role)) {
     return (
@@ -191,8 +180,7 @@ export default function ReportsPage() {
           </div>
 
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={exportExcel} disabled={!cols.length} className="rounded-full bg-green-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">Export Excel</button>
-            <button type="button" onClick={exportPdf} disabled={!cols.length} className="rounded-full bg-white/10 px-5 py-2 text-sm text-slate-100 disabled:opacity-40">Export PDF</button>
+            <button type="button" onClick={() => setExportOpen(true)} disabled={!cols.length} className="rounded-full bg-green-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">Export (PDF / Excel / CSV)</button>
             <span className="text-xs text-slate-400">{rows.length.toLocaleString("en-IN")} records</span>
           </div>
 
@@ -220,6 +208,14 @@ export default function ReportsPage() {
         </>
       )}
       {!loading && rows.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No data yet. Choose filters and click Generate report.</p>}
+      <ExportOptionsModal
+        open={exportOpen}
+        rows={rows}
+        columns={cols.map((c) => ({ key: c, label: c }))}
+        fileName={`${type.toLowerCase()}-report`}
+        title={`${type} report`}
+        onClose={() => setExportOpen(false)}
+      />
     </MainLayout>
   );
 }

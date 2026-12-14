@@ -32,6 +32,9 @@ import {
   UserMinus,
   BarChart3,
   ToggleRight,
+  Laptop,
+  MapPin,
+  Timer,
 } from "lucide-react";
 import { logoutUser } from "../../services/authService";
 import { getPendingCount } from "../../services/documentService";
@@ -93,6 +96,9 @@ export default function Sidebar() {
     { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"] },
     { name: "Approvals", href: "/manager/approvals", icon: CheckSquare, roles: ["MANAGER", "HR_ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"] },
     { name: "Offboarding", href: "/offboarding", icon: UserMinus, roles: HR },
+    { name: "Geofence & Wi-Fi", href: "/attendance/geofence", icon: MapPin, roles: HR },
+    { name: "OT & Regularization", href: "/manager/ot-regularization", icon: Timer, roles: ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"] },
+    { name: "Assets", href: "/assets", icon: Laptop, roles: HR },
     { name: "Expense Claims", href: "/expenses/admin", icon: Receipt, roles: PAY },
     { name: "Reports", href: "/reports", icon: BarChart3, roles: PAY },
     { name: "Salary Structure", href: "/salary-structure", icon: Wallet, roles: PAY },

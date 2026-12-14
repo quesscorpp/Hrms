@@ -115,3 +115,25 @@ html[data-theme="light"] .themed .bg-orange-500.text-white { color: #ffffff; }
 
 /* sidebar logout hover + dropdown options */
 html[data-theme="light"] .themed option { background-color: #ffffff; color: #0f172a; }
+
+/* =====================================================================
+   S-08  Tables: horizontal scroll on small screens + sticky header.
+   Any table placed directly inside a ".overflow-x-auto" box now scrolls
+   sideways AND up/down inside that box (max 70% of the screen height),
+   and its header row stays visible.
+   ===================================================================== */
+.overflow-x-auto:has(> table) {
+  max-height: 70vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.overflow-x-auto > table > thead > tr > th,
+.overflow-x-auto > table > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background-color: #111833; /* dark theme panel colour */
+}
+html[data-theme="light"] .overflow-x-auto > table > thead th {
+  background-color: #f1f5f9;
+}

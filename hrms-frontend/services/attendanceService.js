@@ -142,11 +142,38 @@ export const getAttendance = async ({ from, to }) => {
 export const getTodayAttendance = (employeeId) =>
   request(ENDPOINTS.attendanceToday(employeeId));
 
-export const checkIn = (employeeId) =>
-  request(ENDPOINTS.attendanceCheckIn, {
-    method: "POST",
-    body: JSON.stringify({ employeeId: Number(employeeId) }),
+// S-02: the backend can check the office geofence. A web browser can send GPS and a device id, but it
+// cannot read the Wi-Fi name, so "enforce Wi-Fi" only works from the mobile app.
+const deviceId = () => {
+  try {
+    let id = localStorage.getItem("hrms-device-id");
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+      localStorage.setItem("hrms-device-id", id);
+    }
+    return id;
+  } catch {
+    return undefined;
+  }
+};
+
+export const getBrowserLocation = () =>
+  new Promise((resolve) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return resolve({});
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+      () => resolve({}), // permission denied: send nothing, the backend decides
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   });
+
+export const checkIn = async (employeeId) => {
+  const where = await getBrowserLocation();
+  return request(ENDPOINTS.attendanceCheckIn, {
+    method: "POST",
+    body: JSON.stringify({ employeeId: Number(employeeId), ...where, deviceId: deviceId() }),
+  });
+};
 
 export const checkOut = (employeeId) =>
   request(ENDPOINTS.attendanceCheckOut, {
