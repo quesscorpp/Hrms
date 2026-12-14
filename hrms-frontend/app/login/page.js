@@ -74,6 +74,11 @@ export default function LoginPage() {
         );
       }
 
+      // remember the linked employee id; clear an old one so a previous user's id is never reused
+      const linkedId = data.employeeId ?? data.user?.employeeId;
+      if (linkedId) localStorage.setItem("employeeId", String(linkedId));
+      else localStorage.removeItem("employeeId");
+
       // show the success message for a moment, then go to dashboard
       setSuccess(true);
       await new Promise((resolve) => setTimeout(resolve, 1200));

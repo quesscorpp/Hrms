@@ -27,6 +27,9 @@ public class User {
     @JoinColumn(name = "organization_id")
     private Organization organization;
 
+    @Column(name = "active")
+    private Boolean active = true;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -44,4 +47,7 @@ public class User {
 
     public Organization getOrganization() { return organization; }
     public void setOrganization(Organization organization) { this.organization = organization; }
+
+    public Boolean getActive() { return active == null ? Boolean.TRUE : active; }
+    public void setActive(Boolean active) { this.active = active == null ? Boolean.TRUE : active; }
 }

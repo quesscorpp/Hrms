@@ -41,6 +41,7 @@ export const ENDPOINTS = {
   leaves: "/api/v1/leaves", // POST apply  |  GET ?status=PENDING  (also ?employeeId=)
 
   // S-11 Manager approvals      POST body { comment }
+  leavePendingApprovals: "/api/v1/leaves/pending-approvals", // GET only PENDING leaves I may approve (never my own)
   leaveApprove: (id) => `/api/v1/leaves/${id}/approve`,
   leaveReject: (id) => `/api/v1/leaves/${id}/reject`,
   leaveAttachment: (id) => `/api/v1/leaves/${id}/attachment`, // GET { url }  (short-lived link)
@@ -72,6 +73,28 @@ export const ENDPOINTS = {
   payrollAuditLogs: (month) => `/api/v1/payroll/audit-logs/${month}`, // GET
   evaluateFormula: "/api/v1/payroll/evaluate-formula", // POST (S-21)
   calculateArrears: "/api/v1/payroll/calculate-arrears", // POST
+
+  // Stage 4 (Naresh N-4.1 / N-4.2)
+  payrollFreeze: "/api/v1/payroll/freeze", // GET { enabled, reason, updatedBy, updatedAt } / PUT { enabled, reason }
+  payrollProcessAsync: (month) => `/api/v1/payroll/process-async/${month}`, // POST -> 202 { jobId, status, statusUrl }
+  payrollJob: (jobId) => `/api/v1/payroll/jobs/${jobId}`, // GET job status
+  payrollDraftMonth: (month) => `/api/v1/payroll/draft/${month}`, // GET payroll records of the month
+  payrollAdjust: (id) => `/api/v1/payroll/${id}/adjust`, // PUT { grossSalary, totalDeductions, reason }
+  payrollCalculateSingle: (employeeId) => `/api/v1/payroll/calculate-single/${employeeId}`, // POST
+
+  // Stage 5-9 (Naresh, confirmed Dec 14)
+  expenses: "/api/v1/expenses", // GET ?status=PENDING
+  expenseApprove: (id) => `/api/v1/expenses/${id}/approve`, // POST { comment }
+  expenseReject: (id) => `/api/v1/expenses/${id}/reject`, // POST { comment }  (comment is mandatory)
+  expenseReceipt: (id) => `/api/v1/expenses/${id}/receipt`, // GET file (needs the login token)
+  assetHandoversPending: "/api/v1/assets/handovers/pending", // GET
+  assetHandoverApprove: (id) => `/api/v1/assets/handovers/${id}/approve`, // POST { comment }
+  offboarding: "/api/v1/offboarding", // GET
+  offboardingRecord: (id) => `/api/v1/offboarding/${id}`, // PATCH { status }
+  reports: "/api/v1/reports", // GET reportType, fromDate, toDate, departmentId, page, size
+  organizationFeatureFlags: (orgId) => `/api/v1/organizations/${orgId}/feature-flags`, // GET
+  organizationFeatureFlag: (orgId, key) => `/api/v1/organizations/${orgId}/feature-flags/${key}`, // PUT { enabled }
+  myFeatureFlags: "/api/v1/feature-flags/me", // GET { organizationId, flags, items }
 
   // S-37..S-44 (ASSUMED URLs - confirm with Naresh / Varma)
   createEmployee: "/api/v1/employees", // POST

@@ -46,6 +46,10 @@ export const createEmployee = (form) =>
     accountNumber: form.accountNumber.trim(),
     ifscCode: form.ifsc.trim().toUpperCase(),
     accountHolderName: form.accountHolder.trim(),
+    // optional: create the login together with the employee (one transaction)
+    ...(form.createLogin
+      ? { createLogin: true, role: form.loginRole || "EMPLOYEE", temporaryPassword: form.temporaryPassword }
+      : {}),
   }));
 
 // ---------- S-44 Department / Designation master data ----------

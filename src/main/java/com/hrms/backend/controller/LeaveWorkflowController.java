@@ -1,19 +1,18 @@
 package com.hrms.backend.controller;
 
-import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
 import com.hrms.backend.entity.LeaveBalance;
 import com.hrms.backend.entity.LeavePolicy;
 import com.hrms.backend.entity.LeaveRequest;
 import com.hrms.backend.entity.User;
-import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.HolidayRepository;
 import com.hrms.backend.repository.LeaveBalanceRepository;
 import com.hrms.backend.repository.LeavePolicyRepository;
 import com.hrms.backend.repository.LeaveRequestRepository;
 import com.hrms.backend.repository.UserRepository;
+import com.hrms.backend.service.AuditTrailService;
 import com.hrms.backend.service.EmailNotificationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -27,12 +26,8 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import java.net.URI;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @RestController
@@ -43,7 +38,7 @@ public class LeaveWorkflowController {
     private final LeaveRequestRepository leaveRequestRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final LeavePolicyRepository leavePolicyRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditTrailService auditTrailService;
     private final UserRepository userRepository;
     private final EmployeeRepository employeeRepository;
     private final HolidayRepository holidayRepository;
@@ -55,7 +50,7 @@ public class LeaveWorkflowController {
     public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
                                    LeaveBalanceRepository leaveBalanceRepository,
                                    LeavePolicyRepository leavePolicyRepository,
-                                   AuditLogRepository auditLogRepository,
+                                   AuditTrailService auditTrailService,
                                    UserRepository userRepository,
                                    EmployeeRepository employeeRepository,
                                    HolidayRepository holidayRepository,
@@ -66,7 +61,7 @@ public class LeaveWorkflowController {
         this.leaveRequestRepository = leaveRequestRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
         this.leavePolicyRepository = leavePolicyRepository;
-        this.auditLogRepository = auditLogRepository;
+        this.auditTrailService = auditTrailService;
         this.userRepository = userRepository;
         this.employeeRepository = employeeRepository;
         this.holidayRepository = holidayRepository;
@@ -78,9 +73,35 @@ public class LeaveWorkflowController {
 
     private Optional<String> getRoleName(Authentication auth) {
         if (auth == null || auth.getName() == null) return Optional.empty();
-        return userRepository.findByEmail(auth.getName())
+        return userRepository.findByEmailIgnoreCase(auth.getName().trim())
                 .map(User::getRole)
                 .map(r -> r.getName());
+    }
+
+    private Optional<Employee> getLoggedInEmployee(Authentication auth) {
+        if (auth == null || auth.getName() == null || auth.getName().isBlank()) return Optional.empty();
+        return employeeRepository.findFirstByEmailIgnoreCase(auth.getName().trim());
+    }
+
+    private boolean isOwnLeave(LeaveRequest leave, Authentication auth) {
+        if (leave == null || leave.getEmployeeId() == null) return false;
+        return getLoggedInEmployee(auth)
+                .map(emp -> leave.getEmployeeId().equals(emp.getId()))
+                .orElse(false);
+    }
+
+    private Optional<String> getTargetEmployeeRole(Long employeeId) {
+        if (employeeId == null) return Optional.empty();
+        return employeeRepository.findById(employeeId)
+                .map(Employee::getEmail)
+                .filter(e -> e != null && !e.isBlank())
+                .flatMap(email -> userRepository.findByEmailIgnoreCase(email.trim()))
+                .map(User::getRole)
+                .map(r -> r.getName());
+    }
+
+    private boolean isManagerOrAdminRole(String role) {
+        return "MANAGER".equals(role) || "HR_ADMIN".equals(role) || "SUPER_ADMIN".equals(role);
     }
 
     private boolean canApproveOrReject(Authentication auth) {
@@ -95,6 +116,12 @@ public class LeaveWorkflowController {
                 .orElse(false);
     }
 
+    private boolean isHrOrSuperAdmin(Authentication auth) {
+        return getRoleName(auth)
+                .map(role -> "SUPER_ADMIN".equals(role) || "HR_ADMIN".equals(role))
+                .orElse(false);
+    }
+
     private boolean isManagerOnly(Authentication auth) {
         return getRoleName(auth)
                 .map("MANAGER"::equals)
@@ -103,7 +130,7 @@ public class LeaveWorkflowController {
 
     private Set<Long> getDirectReportEmployeeIds(Authentication auth) {
         if (auth == null || auth.getName() == null) return Set.of();
-        Optional<Employee> managerOpt = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+        Optional<Employee> managerOpt = employeeRepository.findFirstByEmailIgnoreCase(auth.getName().trim());
         if (managerOpt.isEmpty()) return Set.of();
 
         Employee manager = managerOpt.get();
@@ -112,6 +139,7 @@ public class LeaveWorkflowController {
         String mgrFullName = normalize(ManagerController.resolveFullName(manager));
 
         return employeeRepository.findAll().stream()
+                .filter(emp -> !emp.getId().equals(manager.getId()))
                 .filter(emp -> ManagerController.isDirectReport(emp, mgrEmail, mgrCode, mgrFullName))
                 .map(Employee::getId)
                 .collect(Collectors.toSet());
@@ -120,6 +148,55 @@ public class LeaveWorkflowController {
     private boolean isEmployeeInManagerTeam(Long employeeId, Authentication auth) {
         if (employeeId == null) return false;
         return getDirectReportEmployeeIds(auth).contains(employeeId);
+    }
+
+    private Map<String, Object> snapshotLeave(LeaveRequest leave, LeaveBalance balance) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", leave.getId());
+        map.put("employeeId", leave.getEmployeeId());
+        map.put("leaveType", leave.getLeaveType());
+        map.put("startDate", leave.getStartDate() != null ? leave.getStartDate().toString() : null);
+        map.put("endDate", leave.getEndDate() != null ? leave.getEndDate().toString() : null);
+        map.put("totalDays", leave.getTotalDays());
+        map.put("status", leave.getStatus());
+        map.put("managerComment", leave.getManagerComment());
+        map.put("actionedBy", leave.getActionedBy());
+        if (balance != null) {
+            map.put("usedLeaves", balance.getUsedLeaves());
+            map.put("remainingBalance", balance.getRemainingBalance());
+        }
+        return map;
+    }
+
+    private List<LeaveRequest> enrichLeaveList(List<LeaveRequest> leaves) {
+        if (leaves == null || leaves.isEmpty()) return leaves;
+        Set<Long> empIds = leaves.stream()
+                .map(LeaveRequest::getEmployeeId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (empIds.isEmpty()) return leaves;
+
+        Map<Long, Employee> empMap = employeeRepository.findAllById(empIds).stream()
+                .collect(Collectors.toMap(Employee::getId, Function.identity(), (a, b) -> a));
+
+        for (LeaveRequest lr : leaves) {
+            Employee emp = empMap.get(lr.getEmployeeId());
+            if (emp != null) {
+                lr.setEmployeeName(ManagerController.resolveFullName(emp));
+                lr.setEmployeeCode(emp.getEmployeeCode());
+            }
+        }
+        return leaves;
+    }
+
+    private LeaveRequest enrichLeave(LeaveRequest leave) {
+        if (leave != null && leave.getEmployeeId() != null) {
+            employeeRepository.findById(leave.getEmployeeId()).ifPresent(emp -> {
+                leave.setEmployeeName(ManagerController.resolveFullName(emp));
+                leave.setEmployeeCode(emp.getEmployeeCode());
+            });
+        }
+        return leave;
     }
 
     @PostMapping
@@ -158,7 +235,17 @@ public class LeaveWorkflowController {
         req.setStatus("PENDING");
 
         LeaveRequest saved = leaveRequestRepository.save(req);
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+
+        auditTrailService.recordMutation(
+                "LEAVE_APPLIED",
+                "LeaveRequest",
+                saved.getId(),
+                null,
+                snapshotLeave(saved, null),
+                "Applied for " + saved.getTotalDays() + " days of " + saved.getLeaveType() + " for employeeId=" + saved.getEmployeeId()
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(enrichLeave(saved));
     }
 
     @GetMapping
@@ -172,14 +259,14 @@ public class LeaveWorkflowController {
 
         if (auth != null) {
             if (isAdminViewer(auth)) {
-                return ResponseEntity.ok(results);
+                return ResponseEntity.ok(enrichLeaveList(results));
             }
             if (isManagerOnly(auth)) {
                 Set<Long> teamIds = getDirectReportEmployeeIds(auth);
                 results = results.stream()
                         .filter(lr -> lr.getEmployeeId() != null && teamIds.contains(lr.getEmployeeId()))
                         .toList();
-                return ResponseEntity.ok(results);
+                return ResponseEntity.ok(enrichLeaveList(results));
             }
             Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
             if (self.isEmpty()) {
@@ -191,7 +278,34 @@ public class LeaveWorkflowController {
                     .toList();
         }
 
-        return ResponseEntity.ok(results);
+        return ResponseEntity.ok(enrichLeaveList(results));
+    }
+
+    @GetMapping("/pending-approvals")
+    public ResponseEntity<List<LeaveRequest>> getPendingApprovals(Authentication auth) {
+        if (!canApproveOrReject(auth)) {
+            return ResponseEntity.ok(List.of());
+        }
+
+        Long selfEmployeeId = getLoggedInEmployee(auth).map(Employee::getId).orElse(null);
+        List<LeaveRequest> pending = leaveRequestRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+
+        if (isHrOrSuperAdmin(auth)) {
+            List<LeaveRequest> approvable = pending.stream()
+                    .filter(lr -> selfEmployeeId == null || !selfEmployeeId.equals(lr.getEmployeeId()))
+                    .toList();
+            return ResponseEntity.ok(enrichLeaveList(approvable));
+        }
+
+        // MANAGER: only direct reports' leaves, excluding own leave and excluding any Manager/Admin leaves
+        Set<Long> teamIds = getDirectReportEmployeeIds(auth);
+        List<LeaveRequest> approvable = pending.stream()
+                .filter(lr -> lr.getEmployeeId() != null)
+                .filter(lr -> selfEmployeeId == null || !selfEmployeeId.equals(lr.getEmployeeId()))
+                .filter(lr -> teamIds.contains(lr.getEmployeeId()))
+                .filter(lr -> getTargetEmployeeRole(lr.getEmployeeId()).map(r -> !isManagerOrAdminRole(r)).orElse(true))
+                .toList();
+        return ResponseEntity.ok(enrichLeaveList(approvable));
     }
 
     @GetMapping("/{id}/attachment")
@@ -241,9 +355,19 @@ public class LeaveWorkflowController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Leave request not found", "errors", Map.of()));
         }
-        if (isManagerOnly(auth) && !isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+        if (isOwnLeave(leave, auth)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+                    .body(Map.of("message", "You cannot approve or reject your own leave", "errors", Map.of()));
+        }
+        if (isManagerOnly(auth)) {
+            if (getTargetEmployeeRole(leave.getEmployeeId()).map(this::isManagerOrAdminRole).orElse(false)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Manager or Admin leaves must be approved by HR_ADMIN or SUPER_ADMIN", "errors", Map.of()));
+            }
+            if (!isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+            }
         }
         if ("APPROVED".equals(leave.getStatus())) {
             return ResponseEntity.badRequest()
@@ -251,8 +375,9 @@ public class LeaveWorkflowController {
         }
 
         int year = leave.getStartDate().getYear();
+        LeaveBalance balance = null;
         if (!"UNPAID".equalsIgnoreCase(leave.getLeaveType())) {
-            LeaveBalance balance = leaveBalanceRepository
+            balance = leaveBalanceRepository
                     .findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(leave.getEmployeeId(), leave.getLeaveType(), year)
                     .orElse(null);
 
@@ -260,10 +385,15 @@ public class LeaveWorkflowController {
                 return ResponseEntity.badRequest()
                         .body(Map.of("message", "Insufficient leave balance for " + leave.getLeaveType(), "errors", Map.of()));
             }
+        }
 
+        Map<String, Object> oldSnapshot = snapshotLeave(leave, balance);
+
+        LeaveBalance updatedBalance = null;
+        if (balance != null) {
             balance.setUsedLeaves(balance.getUsedLeaves() + leave.getTotalDays());
             balance.setRemainingBalance(balance.getRemainingBalance() - leave.getTotalDays());
-            leaveBalanceRepository.save(balance);
+            updatedBalance = leaveBalanceRepository.save(balance);
         }
 
         String comment = (body != null) ? body.get("comment") : "Approved";
@@ -274,17 +404,23 @@ public class LeaveWorkflowController {
         leave.setActionedBy(actor);
         LeaveRequest updated = leaveRequestRepository.save(leave);
 
-        auditLogRepository.save(new AuditLog(
-                "LEAVE_APPROVED", "LeaveRequest", leave.getId(), actor,
+        Map<String, Object> newSnapshot = snapshotLeave(updated, updatedBalance);
+
+        auditTrailService.recordMutation(
+                "LEAVE_APPROVED",
+                "LeaveRequest",
+                leave.getId(),
+                oldSnapshot,
+                newSnapshot,
                 "Approved " + leave.getTotalDays() + " days of " + leave.getLeaveType() + " for employeeId=" + leave.getEmployeeId()
-        ));
+        );
 
         emailService.sendLeaveStatusEmail(
                 leave.getEmployeeId(), leave.getLeaveType(),
                 leave.getStartDate().toString(), leave.getEndDate().toString(), "APPROVED", comment
         );
 
-        return ResponseEntity.ok(updated);
+        return ResponseEntity.ok(enrichLeave(updated));
     }
 
     @PostMapping("/{id}/reject")
@@ -301,24 +437,40 @@ public class LeaveWorkflowController {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("message", "Leave request not found", "errors", Map.of()));
         }
-        if (isManagerOnly(auth) && !isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+        if (isOwnLeave(leave, auth)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+                    .body(Map.of("message", "You cannot approve or reject your own leave", "errors", Map.of()));
+        }
+        if (isManagerOnly(auth)) {
+            if (getTargetEmployeeRole(leave.getEmployeeId()).map(this::isManagerOrAdminRole).orElse(false)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "Manager or Admin leaves must be actioned by HR_ADMIN or SUPER_ADMIN", "errors", Map.of()));
+            }
+            if (!isEmployeeInManagerTeam(leave.getEmployeeId(), auth)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "This employee does not report to you", "errors", Map.of()));
+            }
         }
         if ("REJECTED".equals(leave.getStatus())) {
             return ResponseEntity.badRequest()
                     .body(Map.of("message", "Leave request is already rejected", "errors", Map.of()));
         }
 
+        int year = leave.getStartDate().getYear();
+        LeaveBalance balance = null;
         if ("APPROVED".equals(leave.getStatus()) && !"UNPAID".equalsIgnoreCase(leave.getLeaveType())) {
-            int year = leave.getStartDate().getYear();
-            leaveBalanceRepository
+            balance = leaveBalanceRepository
                     .findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(leave.getEmployeeId(), leave.getLeaveType(), year)
-                    .ifPresent(balance -> {
-                        balance.setUsedLeaves(Math.max(0.0, balance.getUsedLeaves() - leave.getTotalDays()));
-                        balance.setRemainingBalance(balance.getRemainingBalance() + leave.getTotalDays());
-                        leaveBalanceRepository.save(balance);
-                    });
+                    .orElse(null);
+        }
+
+        Map<String, Object> oldSnapshot = snapshotLeave(leave, balance);
+
+        LeaveBalance updatedBalance = null;
+        if (balance != null) {
+            balance.setUsedLeaves(Math.max(0.0, balance.getUsedLeaves() - leave.getTotalDays()));
+            balance.setRemainingBalance(balance.getRemainingBalance() + leave.getTotalDays());
+            updatedBalance = leaveBalanceRepository.save(balance);
         }
 
         String comment = (body != null) ? body.get("comment") : "Rejected";
@@ -329,17 +481,23 @@ public class LeaveWorkflowController {
         leave.setActionedBy(actor);
         LeaveRequest updated = leaveRequestRepository.save(leave);
 
-        auditLogRepository.save(new AuditLog(
-                "LEAVE_REJECTED", "LeaveRequest", leave.getId(), actor,
+        Map<String, Object> newSnapshot = snapshotLeave(updated, updatedBalance);
+
+        auditTrailService.recordMutation(
+                "LEAVE_REJECTED",
+                "LeaveRequest",
+                leave.getId(),
+                oldSnapshot,
+                newSnapshot,
                 "Rejected " + leave.getTotalDays() + " days of " + leave.getLeaveType() + " for employeeId=" + leave.getEmployeeId()
-        ));
+        );
 
         emailService.sendLeaveStatusEmail(
                 leave.getEmployeeId(), leave.getLeaveType(),
                 leave.getStartDate().toString(), leave.getEndDate().toString(), "REJECTED", comment
         );
 
-        return ResponseEntity.ok(updated);
+        return ResponseEntity.ok(enrichLeave(updated));
     }
 
     private String resolveDownloadUrl(String rawUrl) {

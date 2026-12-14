@@ -1,21 +1,5 @@
 package com.hrms.backend.service;
 
-import com.hrms.backend.controller.ManagerController;
-import com.hrms.backend.entity.Employee;
-import com.hrms.backend.entity.EmployeeSalaryOverride;
-import com.hrms.backend.entity.SalaryComponent;
-import com.hrms.backend.entity.SalaryOverrideAuditLog;
-import com.hrms.backend.entity.SalaryStructure;
-import com.hrms.backend.repository.EmployeeRepository;
-import com.hrms.backend.repository.EmployeeSalaryOverrideRepository;
-import com.hrms.backend.repository.SalaryComponentRepository;
-import com.hrms.backend.repository.SalaryOverrideAuditLogRepository;
-import com.hrms.backend.repository.SalaryStructureRepository;
-import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -27,6 +11,23 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.hrms.backend.controller.ManagerController;
+import com.hrms.backend.entity.Employee;
+import com.hrms.backend.entity.EmployeeSalaryOverride;
+import com.hrms.backend.entity.SalaryComponent;
+import com.hrms.backend.entity.SalaryOverrideAuditLog;
+import com.hrms.backend.entity.SalaryStructure;
+import com.hrms.backend.repository.EmployeeRepository;
+import com.hrms.backend.repository.EmployeeSalaryOverrideRepository;
+import com.hrms.backend.repository.SalaryComponentRepository;
+import com.hrms.backend.repository.SalaryOverrideAuditLogRepository;
+import com.hrms.backend.repository.SalaryStructureRepository;
 
 @Service
 public class EmployeeSalaryBreakdownService {
@@ -75,18 +76,21 @@ public class EmployeeSalaryBreakdownService {
     private final SalaryComponentRepository componentRepository;
     private final EmployeeSalaryOverrideRepository overrideRepository;
     private final SalaryOverrideAuditLogRepository auditLogRepository;
+    private final AuditTrailService auditTrailService;
 
     public EmployeeSalaryBreakdownService(
             EmployeeRepository employeeRepository,
             SalaryStructureRepository structureRepository,
             SalaryComponentRepository componentRepository,
             EmployeeSalaryOverrideRepository overrideRepository,
-            SalaryOverrideAuditLogRepository auditLogRepository) {
+            SalaryOverrideAuditLogRepository auditLogRepository,
+            AuditTrailService auditTrailService) {
         this.employeeRepository = employeeRepository;
         this.structureRepository = structureRepository;
         this.componentRepository = componentRepository;
         this.overrideRepository = overrideRepository;
         this.auditLogRepository = auditLogRepository;
+        this.auditTrailService = auditTrailService;
     }
 
     @Transactional
@@ -123,7 +127,8 @@ public class EmployeeSalaryBreakdownService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-
+        List auditChanges = new ArrayList();
+        
         for (OverrideItemRequest item : request.overrides()) {
             if (item == null || item.componentId() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "componentId is required for each override");
@@ -171,10 +176,44 @@ public class EmployeeSalaryBreakdownService {
                 logEntry.setChangedBy(changedBy);
                 logEntry.setChangedAt(now);
                 auditLogRepository.save(logEntry);
+
+                Map<String, Object> changeEntry = new HashMap<>();
+                changeEntry.put("componentId", component.getId());
+                changeEntry.put("componentName", component.getName());
+                changeEntry.put("oldAmount", round2(oldEffective));
+                changeEntry.put("newAmount", round2(newEffective));
+                changeEntry.put("overrideAmount", newOverride);
+                auditChanges.add(changeEntry);
             }
         }
 
-        return buildBreakdown(employee);
+        SalaryBreakdownResponse after = buildBreakdown(employee);
+
+        if (!auditChanges.isEmpty()) {
+            Map<String, Object> oldSnapshot = new HashMap<>();
+            oldSnapshot.put("employeeId", employeeId);
+            oldSnapshot.put("grossEarnings", before.grossEarnings());
+            oldSnapshot.put("totalDeductions", before.totalDeductions());
+            oldSnapshot.put("netPay", before.netPay());
+
+            Map<String, Object> newSnapshot = new HashMap<>();
+            newSnapshot.put("employeeId", employeeId);
+            newSnapshot.put("grossEarnings", after.grossEarnings());
+            newSnapshot.put("totalDeductions", after.totalDeductions());
+            newSnapshot.put("netPay", after.netPay());
+            newSnapshot.put("changes", auditChanges);
+
+            auditTrailService.recordMutation(
+                    "SALARY_OVERRIDES_UPDATED",
+                    "EmployeeSalaryBreakdown",
+                    employeeId,
+                    oldSnapshot,
+                    newSnapshot,
+                    "Salary overrides updated for employee " + employeeId + ": " + trimmedReason
+            );
+        }
+
+        return after;
     }
 
     @Transactional(readOnly = true)
@@ -323,6 +362,22 @@ public class EmployeeSalaryBreakdownService {
         SalaryComponent saved = componentRepository.save(created);
         catalogByLowerName.put(key, saved);
         catalogById.put(saved.getId(), saved);
+
+        Map<String, Object> newCompState = new HashMap<>();
+        newCompState.put("id", saved.getId());
+        newCompState.put("name", saved.getName());
+        newCompState.put("type", saved.getType());
+        newCompState.put("defaultValue", saved.getDefaultValue());
+
+        auditTrailService.recordMutation(
+                "SALARY_COMPONENT_CREATED",
+                "SalaryComponent",
+                saved.getId(),
+                null,
+                newCompState,
+                "Auto-created salary component '" + saved.getName() + "'"
+        );
+
         return saved;
     }
 

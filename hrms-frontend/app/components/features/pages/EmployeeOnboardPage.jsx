@@ -20,12 +20,24 @@ const EMPTY = {
   employeeCode: "", department: "", designation: "", joiningDate: "", employmentType: "FULL_TIME", reportingManager: "",
   pan: "", aadhaar: "", pf: "", esi: "", uan: "",
   bankName: "", accountNumber: "", ifsc: "", accountHolder: "",
+  // optional login created together with the employee (backend: createLogin, role, temporaryPassword)
+  createLogin: false, loginRole: "EMPLOYEE", temporaryPassword: "",
 };
+
+const LOGIN_ROLES = [
+  { value: "EMPLOYEE", label: "Employee" },
+  { value: "MANAGER", label: "Manager" },
+  { value: "HR_ADMIN", label: "HR Admin" },
+  { value: "FINANCE_ADMIN", label: "Finance Admin" },
+];
 
 const inputClass =
   "w-full rounded-xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-500";
 
 // returns { fieldName: "message" } for the fields of ONE step
+// compare names ignoring case and extra spaces
+const normName = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+
 const validateStep = (step, f) => {
   const e = {};
   if (step === 0) {
@@ -42,6 +54,8 @@ const validateStep = (step, f) => {
     if (!f.department) e.department = "Choose the department.";
     if (!f.designation) e.designation = "Choose the designation.";
     if (!f.joiningDate) e.joiningDate = "Choose the joining date.";
+    // every employee must have a manager, so the Manager Portal can route leave approvals
+    if (!f.reportingManager.trim()) e.reportingManager = "Enter the reporting manager (email, employee code or full name).";
     const code = (f.employeeCode || "").trim();
     if (code && !/^[A-Za-z0-9-]{3,20}$/.test(code))
       e.employeeCode = "Use 3 to 20 letters, numbers or dashes, for example EMP013.";
@@ -54,8 +68,11 @@ const validateStep = (step, f) => {
   if (step === 3) {
     if (f.bankName.trim().length < 2) e.bankName = "Enter the bank name.";
     if (f.accountHolder.trim().length < 2) e.accountHolder = "Enter the account holder name.";
+    else if (normName(f.accountHolder) !== normName(`${f.firstName} ${f.lastName}`))
+      e.accountHolder = `Account holder name must match the employee name (${f.firstName.trim()} ${f.lastName.trim()}).`;
     if (!/^\d{9,18}$/.test(f.accountNumber.trim())) e.accountNumber = "Account number must be 9 to 18 digits.";
     if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(f.ifsc.trim())) e.ifsc = "IFSC looks like SBIN0001234.";
+    if (f.createLogin && f.temporaryPassword.length < 8) e.temporaryPassword = "Temporary password must be at least 8 characters.";
   }
   return e;
 };
@@ -93,8 +110,8 @@ export default function EmployeeOnboardPage() {
   }, []);
 
   const set = (e) => {
-    const { name, value } = e.target;
-    setForm((p) => ({ ...p, [name]: value }));
+    const { name, value, type, checked } = e.target;
+    setForm((p) => ({ ...p, [name]: type === "checkbox" ? checked : value }));
     setErrors((p) => ({ ...p, [name]: "" }));
   };
 
@@ -118,7 +135,12 @@ export default function EmployeeOnboardPage() {
     setMessage({ type: "", text: "" });
     try {
       await createEmployee(form);
-      setMessage({ type: "success", text: "Employee created. Opening the directory..." });
+      setMessage({
+        type: "success",
+        text: form.createLogin
+          ? "Employee and login created. Share the email and temporary password with the employee. Opening the directory..."
+          : "Employee created. Opening the directory...",
+      });
       setTimeout(() => router.push("/employees"), 1200);
     } catch (err) {
       setMessage({
@@ -219,7 +241,7 @@ export default function EmployeeOnboardPage() {
                 <option value="INTERN" className="bg-slate-900">Intern</option>
               </select>
             </Field>
-            <div className="sm:col-span-2">{text("reportingManager", "Reporting manager (optional)")}</div>
+            <div className="sm:col-span-2">{text("reportingManager", "Reporting manager", { placeholder: "Manager's email, employee code or full name" })}</div>
           </>
         )}
 
@@ -239,6 +261,26 @@ export default function EmployeeOnboardPage() {
             {text("accountHolder", "Account holder name")}
             {text("accountNumber", "Account number", { inputMode: "numeric" })}
             {text("ifsc", "IFSC code", { maxLength: 11, placeholder: "SBIN0001234" })}
+
+            {/* optional: create the login now so the employee can sign in (no separate Add User step) */}
+            <div className="rounded-xl border border-white/10 bg-white/5 p-4 sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm text-slate-100">
+                <input type="checkbox" name="createLogin" checked={form.createLogin} onChange={set} />
+                Also create a login for this employee (uses the email from step 1)
+              </label>
+              {form.createLogin && (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label="Login role">
+                    <select name="loginRole" value={form.loginRole} onChange={set} className={inputClass}>
+                      {LOGIN_ROLES.map((r) => (
+                        <option key={r.value} value={r.value} className="bg-slate-900">{r.label}</option>
+                      ))}
+                    </select>
+                  </Field>
+                  {text("temporaryPassword", "Temporary password", { type: "password", autoComplete: "new-password" })}
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>

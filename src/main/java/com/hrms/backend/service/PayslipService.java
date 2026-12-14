@@ -1,6 +1,7 @@
 package com.hrms.backend.service;
 
 import com.hrms.backend.entity.Employee;
+import com.hrms.backend.exception.EmployeeNotLinkedException;
 import com.hrms.backend.entity.Payroll;
 import com.hrms.backend.entity.PayrollItem;
 import com.hrms.backend.entity.StatutoryConfig;
@@ -329,6 +330,9 @@ public class PayslipService {
         summary.put("ytdTax", round2(ytdTax));
         summary.put("ytdPf", round2(ytdPf));
         summary.put("ytdEsi", round2(ytdEsi));
+        double projectedAnnualTax = monthsProcessed > 0 ? round2((ytdTax / monthsProcessed) * 12.0) : 0.0;
+        double annualTaxLimit = Math.max(2500.0, projectedAnnualTax);
+        summary.put("annualTaxLimit", annualTaxLimit);
         summary.put("annualPfLimit", annualPfLimit);
         summary.put("annualEsiLimit", annualEsiLimit);
         return summary;
@@ -346,8 +350,7 @@ public class PayslipService {
         }
 
         Employee self = findLoggedInEmployee(auth)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.FORBIDDEN, "No employee profile is linked to your account"));
+                .orElseThrow(() -> new EmployeeNotLinkedException("No employee profile is linked to your account"));
 
         if (requestedEmployeeId != null && !requestedEmployeeId.equals(self.getId())) {
             throw new ResponseStatusException(
@@ -361,8 +364,7 @@ public class PayslipService {
             return;
         }
         Employee self = findLoggedInEmployee(auth)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.FORBIDDEN, "No employee profile is linked to your account"));
+                .orElseThrow(() -> new EmployeeNotLinkedException("No employee profile is linked to your account"));
 
         if (!self.getId().equals(targetEmployeeId)) {
             throw new ResponseStatusException(

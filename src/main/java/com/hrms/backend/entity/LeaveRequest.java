@@ -15,6 +15,12 @@ public class LeaveRequest {
     @Column(name = "employee_id", nullable = false)
     private Long employeeId;
 
+    @Transient
+    private String employeeName;
+
+    @Transient
+    private String employeeCode;
+
     @Column(name = "leave_type", nullable = false)
     private String leaveType; // CASUAL, SICK, EARNED, UNPAID
 
@@ -47,6 +53,10 @@ public class LeaveRequest {
     public void setId(Long id) { this.id = id; }
     public Long getEmployeeId() { return employeeId; }
     public void setEmployeeId(Long employeeId) { this.employeeId = employeeId; }
+    public String getEmployeeName() { return employeeName; }
+    public void setEmployeeName(String employeeName) { this.employeeName = employeeName; }
+    public String getEmployeeCode() { return employeeCode; }
+    public void setEmployeeCode(String employeeCode) { this.employeeCode = employeeCode; }
     public String getLeaveType() { return leaveType; }
     public void setLeaveType(String leaveType) { this.leaveType = leaveType; }
     public LocalDate getStartDate() { return startDate; }

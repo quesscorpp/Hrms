@@ -106,7 +106,7 @@ export default function AddUserPage() {
           Add New User
         </h1>
         <p className="mt-3 text-sm text-slate-400">
-          Create a system user such as an HR Admin or Manager.
+          Create a login for an HR Admin, Finance Admin, Manager or Employee.
         </p>
       </div>
 

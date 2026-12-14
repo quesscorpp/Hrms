@@ -73,23 +73,37 @@ public class AuthController {
         String password = credentials.get("password");
         Map<String, Object> response = new HashMap<>();
 
-        Optional<User> userOptional = userRepository.findByEmail(email);
+        Optional<User> userOptional = email != null
+                ? userRepository.findByEmailIgnoreCase(email.trim())
+                : Optional.empty();
 
         if (userOptional.isPresent() && passwordEncoder.matches(password, userOptional.get().getPassword())) {
             User user = userOptional.get();
+            if (Boolean.FALSE.equals(user.getActive())) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "status", 403,
+                        "error", "Forbidden",
+                        "message", "Your account has been deactivated. Contact HR."
+                ));
+            }
+
             String token = jwtUtil.generateToken(user.getEmail());
             String roleName = user.getRole().getName();
 
-            Long employeeId = employeeRepository.findFirstByEmailIgnoreCase(user.getEmail())
-                    .map(Employee::getId)
-                    .orElse(null);
+            Optional<Employee> linkedEmployee = employeeRepository.findFirstByEmailIgnoreCase(user.getEmail());
+            Long employeeId = linkedEmployee.map(Employee::getId).orElse(null);
+            boolean employeeLinked = employeeId != null;
 
-            String companyName = user.getOrganization() != null ? user.getOrganization().getName() : null;
-            Long organizationId = user.getOrganization() != null ? user.getOrganization().getId() : null;
+            Organization org = user.getOrganization() != null
+                    ? user.getOrganization()
+                    : linkedEmployee.map(Employee::getOrganization).orElse(null);
+            String companyName = org != null ? org.getName() : null;
+            Long organizationId = org != null ? org.getId() : null;
 
             response.put("token", token);
             response.put("role", roleName);
             response.put("employeeId", employeeId);
+            response.put("employeeLinked", employeeLinked);
 
             Map<String, Object> userData = new HashMap<>();
             userData.put("id", user.getId());
@@ -97,6 +111,7 @@ public class AuthController {
             userData.put("role", roleName);
             userData.put("fullName", user.getFullName());
             userData.put("employeeId", employeeId);
+            userData.put("employeeLinked", employeeLinked);
             userData.put("companyName", companyName);
             userData.put("organizationId", organizationId);
             response.put("user", userData);

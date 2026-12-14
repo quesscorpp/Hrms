@@ -5,7 +5,7 @@ import Link from "next/link";
 import Alert from "../Alert.jsx";
 import StatusBadge from "../StatusBadge.jsx";
 import { useSession } from "../../../../services/features/utils/useSession.js";
-import { getEmployees } from "../../../../services/features/employeeService.js";
+import { getEmployees, deleteEmployee, deactivateEmployee } from "../../../../services/features/employeeService.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
 
@@ -23,6 +23,8 @@ export default function EmployeeDirectoryPage() {
   const [sort, setSort] = useState({ key: "name", dir: "asc" });
   const { role } = useSession();
   const canAdd = ["SUPER_ADMIN", "HR_ADMIN"].includes(role);
+  const canDelete = role === "SUPER_ADMIN"; // only Super Admin may delete an employee
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -40,6 +42,38 @@ export default function EmployeeDirectoryPage() {
     }
     setLoading(false);
   }, []);
+
+  // ----- Delete (Super Admin only) -----
+  const handleDelete = async (r) => {
+    if (!window.confirm(`Delete ${r.name} (${r.code})? This cannot be undone.`)) return;
+    setError("");
+    setNotice("");
+    const result = await callApi(() => deleteEmployee(r.id));
+    if (result.ok) {
+      setNotice(`${r.name} was deleted together with the linked login.`);
+      loadEmployees();
+    } else if (result.status === 409) {
+      // the backend refuses when the employee has history or direct reports: offer Deactivate instead
+      setError(`${getErrorMessage(result)} You can use Deactivate instead.`);
+    } else {
+      // 400 (cannot delete yourself), 403, 404 ... the backend sends the reason
+      setError(getErrorMessage(result));
+    }
+  };
+
+  // ----- Deactivate (HR Admin / Super Admin): marks INACTIVE and blocks the login -----
+  const handleDeactivate = async (r) => {
+    if (!window.confirm(`Deactivate ${r.name} (${r.code})? Their login will be blocked.`)) return;
+    setError("");
+    setNotice("");
+    const result = await callApi(() => deactivateEmployee(r.id));
+    if (result.ok) {
+      setNotice(`${r.name} was deactivated and the login is blocked.`);
+      loadEmployees();
+    } else {
+      setError(getErrorMessage(result));
+    }
+  };
 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
@@ -161,6 +195,7 @@ export default function EmployeeDirectoryPage() {
       </div>
 
       <Alert type="error" message={error} />
+      <Alert type="success" message={notice} />
       {error && (
         <button
           onClick={loadEmployees}
@@ -223,22 +258,34 @@ export default function EmployeeDirectoryPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={r.status} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <Link href={`/employees/${r.id}`}
-                      className="mr-2 rounded-lg bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/15"
-                    >
-                      View
-                    </Link>
-                    <Link href={`/employees/${r.id}/edit`}
-                      className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10"
-                    >
-                      Edit
-                    </Link>
-                    <Link href={`/employees/${r.id}/documents`}
-  className="ml-2 rounded-lg bg-green-500/10 px-3 py-1.5 text-xs font-medium text-green-300 hover:bg-green-500/20"
->
-  Docs
-</Link>
+                  <td className="px-4 py-3">
+                    {/* all buttons stay on ONE line, same size */}
+                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                      <Link href={`/employees/${r.id}`}
+                        className="rounded-lg bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/15">
+                        View
+                      </Link>
+                      <Link href={`/employees/${r.id}/edit`}
+                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10">
+                        Edit
+                      </Link>
+                      <Link href={`/employees/${r.id}/documents`}
+                        className="rounded-lg bg-green-500/10 px-2.5 py-1.5 text-xs font-medium text-green-300 hover:bg-green-500/20">
+                        Docs
+                      </Link>
+                      {canAdd && String(r.status).toUpperCase() === "ACTIVE" && (
+                        <button type="button" onClick={() => handleDeactivate(r)}
+                          className="rounded-lg bg-yellow-500/10 px-2.5 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/20">
+                          Deactivate
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button type="button" onClick={() => handleDelete(r)}
+                          className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

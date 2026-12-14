@@ -27,7 +27,8 @@ import {
   monthLabel,
   formatMoney,
 } from "@/services/payrollService";
-import { processPayrollFull, getProcessStatus } from "@/services/payrollExtraService";
+import { processPayrollAsync } from "@/services/payrollExtraService";
+import PayrollFreezeBanner from "@/app/components/PayrollFreezeBanner";
 import {
   BATCH_STEPS,
   BATCH_APPROVE_ROLES,
@@ -62,6 +63,7 @@ export default function PayrollProcessingPage() {
   const [saving, setSaving] = useState(false); // S-28: an optimistic change is being saved in the background
   const [meName, setMeName] = useState("");
   const [exportOpen, setExportOpen] = useState(false); // S-27
+  const [frozen, setFrozen] = useState(false); // S-4.1 payroll freeze flag
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(null); // { percent, processed, total } or null
   const [result, setResult] = useState(null);
@@ -144,28 +146,6 @@ export default function PayrollProcessingPage() {
     runOptimistic({ status: "LOCKED", lockedBy: meName }, () => lockBatch(batch.id));
   };
 
-  // ask the backend how far it is while the POST is still running
-  useEffect(() => {
-    if (!processing) {
-      queueMicrotask(() => setProgress(null)); // deferred one tick (lint: set-state-in-effect)
-      return;
-    }
-    let stop = false;
-    const tick = async () => {
-      try {
-        const s = await getProcessStatus(month);
-        if (!stop && s.percent !== null) setProgress(s);
-      } catch {
-        /* no status API -> the bar just keeps moving */
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1500);
-    return () => {
-      stop = true;
-      clearInterval(timer);
-    };
-  }, [processing, month]);
 
   const handleProcess = async () => {
     if (!month || processing) return; // no double click
@@ -173,7 +153,8 @@ export default function PayrollProcessingPage() {
     setError("");
     setResult(null);
     try {
-      const data = await processPayrollFull(month);
+      setProgress(null);
+      const data = await processPayrollAsync(month, setProgress);
       setResult({ month, ...data });
       loadBatch();
       try {
@@ -190,6 +171,7 @@ export default function PayrollProcessingPage() {
       );
     } finally {
       setProcessing(false);
+      setProgress(null);
     }
   };
 
@@ -200,7 +182,7 @@ export default function PayrollProcessingPage() {
 
   const status = batch?.status || "";
   const isLockedMonth = status === "LOCKED";
-  const canProcess = !processing && !!month && status !== "APPROVED" && status !== "LOCKED";
+  const canProcess = !processing && !frozen && !!month && status !== "APPROVED" && status !== "LOCKED";
   const canApprove = BATCH_APPROVE_ROLES.includes(role);
   const fullView = canSeeNet(role); // S-25: only Finance sees deductions and net pay
   const showMoney = (v) => (fullView ? formatMoney(v) : MASK);
@@ -247,6 +229,7 @@ export default function PayrollProcessingPage() {
       </div>
 
       <PayrollTabs />
+      <PayrollFreezeBanner onChange={setFrozen} />
 
       {error && (
         <div className="mb-5 flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">

@@ -60,8 +60,8 @@ export default function AttendanceCalendar({ month, records, loading, onMonth })
   const detail = picked ? byDate[picked] || [] : [];
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-5">
-      <div className="mb-4 flex items-center justify-between">
+    <div className="mx-auto w-full max-w-xl rounded-2xl border border-white/10 bg-white/5 p-3 sm:p-4">
+      <div className="mb-3 flex items-center justify-between">
         <button onClick={() => shift(-1)} className="rounded-full p-2 text-slate-300 hover:bg-white/10" aria-label="Previous month">
           <ChevronLeft size={18} />
         </button>
@@ -86,7 +86,7 @@ export default function AttendanceCalendar({ month, records, loading, onMonth })
             <button
               key={iso}
               onClick={() => setPicked(iso === picked ? "" : iso)}
-              className={`flex aspect-square flex-col items-center justify-center rounded-lg border text-xs transition hover:brightness-125 sm:text-sm ${dayClass(byDate[iso])} ${
+              className={`flex h-10 flex-col items-center justify-center rounded-md border text-xs leading-tight transition hover:brightness-125 sm:h-11 ${dayClass(byDate[iso])} ${
                 iso === picked ? "ring-2 ring-sky-400" : ""
               } ${iso === todayIso ? "font-bold text-white" : "text-slate-200"}`}
             >

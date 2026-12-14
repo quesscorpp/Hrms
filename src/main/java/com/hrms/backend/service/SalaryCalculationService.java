@@ -464,4 +464,41 @@ public class SalaryCalculationService {
                 state
         );
     }
+
+    public Map<String, Object> calculateMidMonthJoinerBreakdown(
+            YearMonth payrollMonth,
+            LocalDate joiningDate,
+            double fullMonthlyBasic,
+            double fullMonthlyHra,
+            double fullMonthlyAllowances,
+            double otherDeductions,
+            int lopDays,
+            int totalWorkingDays,
+            String state) {
+
+        double effectiveBasic = Math.max(0.0, fullMonthlyBasic);
+        double effectiveHra = Math.max(0.0, fullMonthlyHra);
+        double effectiveAllowances = Math.max(0.0, fullMonthlyAllowances);
+
+        if (payrollMonth != null && joiningDate != null && YearMonth.from(joiningDate).equals(payrollMonth)) {
+            int daysInMonth = payrollMonth.lengthOfMonth();
+            int activeDays = Math.max(0, daysInMonth - joiningDate.getDayOfMonth() + 1);
+            BigDecimal ratio = BigDecimal.valueOf(activeDays)
+                    .divide(BigDecimal.valueOf(daysInMonth), MathContext.DECIMAL128);
+
+            effectiveBasic = roundCurrency(toBigDecimal(effectiveBasic).multiply(ratio)).doubleValue();
+            effectiveHra = roundCurrency(toBigDecimal(effectiveHra).multiply(ratio)).doubleValue();
+            effectiveAllowances = roundCurrency(toBigDecimal(effectiveAllowances).multiply(ratio)).doubleValue();
+        }
+
+        return calculateSalaryBreakdown(
+                effectiveBasic,
+                effectiveHra,
+                effectiveAllowances,
+                otherDeductions,
+                lopDays,
+                totalWorkingDays,
+                state
+        );
+    }
 }

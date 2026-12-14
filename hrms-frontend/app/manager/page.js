@@ -9,7 +9,8 @@ import { IS_DEMO } from "@/services/managerService";
 
 // Only managers use the Manager Portal. In demo mode a Super Admin may also open it,
 // so the screen can be tested without a manager account.
-const ALLOWED_ROLES = IS_DEMO ? ["MANAGER", "SUPER_ADMIN"] : ["MANAGER"];
+// Manager approves the team; HR Admin / Super Admin approve anyone (backend allows it).
+const ALLOWED_ROLES = ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"];
 
 export default function ManagerPortalPage() {
   const router = useRouter();

@@ -37,7 +37,6 @@ export default function ProfilePage() {
       const { employeeId } = readSession();
       setEmpId(employeeId);
       try {
-        if (!employeeId) throw new Error("Could not find your employee id. Please log in again.");
         const d = await getMyProfile(employeeId);
         setP(d);
         setForm({
@@ -45,7 +44,10 @@ export default function ProfilePage() {
           bankName: d.bankName, accountNumber: d.accountNumber, ifsc: d.ifsc,
         });
       } catch (err) {
-        setMsg({ type: isNotReady(err) ? "warning" : "error", text: isNotReady(err) ? "The profile API is not available on the backend yet." : err.message });
+        // only say "not available" when the profile API itself is missing; an
+        // "Employee not found" reply means this login has no employee record
+        const missingApi = isNotReady(err) && !/employee not found/i.test(err?.message || "");
+        setMsg({ type: missingApi ? "warning" : "error", text: missingApi ? "The profile API is not available on the backend yet." : err.message });
       }
       setLoading(false);
     });

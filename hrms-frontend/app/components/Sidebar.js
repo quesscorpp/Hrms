@@ -28,9 +28,14 @@ import {
   ClipboardList,
   CalendarDays,
   Receipt,
+  CheckSquare,
+  UserMinus,
+  BarChart3,
+  ToggleRight,
 } from "lucide-react";
 import { logoutUser } from "../../services/authService";
 import { getPendingCount } from "../../services/documentService";
+import { useMyFeatureFlags, isModuleOff } from "../../services/featureFlags";
 
 export default function Sidebar() {
   // S-43: closed on a phone, open on a computer (decided after the first render)
@@ -38,6 +43,7 @@ export default function Sidebar() {
   const [role, setRole] = useState("");
   const [pendingDocs, setPendingDocs] = useState(0);
   const pathname = usePathname();
+  const featureFlags = useMyFeatureFlags(); // S-9.1: modules the Super Admin switched off disappear live
 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
@@ -70,7 +76,6 @@ export default function Sidebar() {
   const ALL = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN", "MANAGER", "EMPLOYEE"];
   const HR = ["SUPER_ADMIN", "HR_ADMIN"];
   const PAY = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"];
-  const demo = process.env.NEXT_PUBLIC_DEMO_APPROVALS === "true";
 
   const menuItems = [
     { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: PAY },
@@ -84,7 +89,12 @@ export default function Sidebar() {
     { name: "Shifts", href: "/shifts", icon: Clock, roles: HR },
     { name: "Leave Policies", href: "/leave/policies", icon: ScrollText, roles: HR },
     { name: "Team Calendar", href: "/team-calendar", icon: CalendarDays, roles: [...HR, "MANAGER"] },
-    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", ...(demo ? ["SUPER_ADMIN"] : [])] },
+    // Managers approve their team's leave; HR Admin / Super Admin approve anyone's (backend allows it)
+    { name: "Manager Portal", href: "/manager", icon: ClipboardCheck, roles: ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"] },
+    { name: "Approvals", href: "/manager/approvals", icon: CheckSquare, roles: ["MANAGER", "HR_ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"] },
+    { name: "Offboarding", href: "/offboarding", icon: UserMinus, roles: HR },
+    { name: "Expense Claims", href: "/expenses/admin", icon: Receipt, roles: PAY },
+    { name: "Reports", href: "/reports", icon: BarChart3, roles: PAY },
     { name: "Salary Structure", href: "/salary-structure", icon: Wallet, roles: PAY },
     { name: "Payroll", href: "/payroll", icon: Banknote, roles: PAY },
     { name: "Payroll Draft", href: "/payroll/draft", icon: Receipt, roles: PAY },
@@ -95,9 +105,12 @@ export default function Sidebar() {
     { name: "My Profile", href: "/profile", icon: UserCircle, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN"] },
     { name: "Organization", href: "/organization", icon: Building2, roles: ["SUPER_ADMIN"] },
     { name: "Add User", href: "/users/new", icon: UserPlus, roles: ["SUPER_ADMIN"] },
+    { name: "Feature Flags", href: "/admin/feature-flags", icon: ToggleRight, roles: ["SUPER_ADMIN"] },
   ];
 
-  const visibleItems = menuItems.filter((item) => item.roles.includes(role));
+  const visibleItems = menuItems.filter(
+    (item) => item.roles.includes(role) && !isModuleOff(featureFlags, item.href)
+  );
 
   // on a phone, close the menu after a link is tapped
   const closeOnMobile = () => {

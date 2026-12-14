@@ -110,15 +110,20 @@ const attachmentNameFromUrl = (url) => {
 
 const byNewest = (a, b) => b.appliedOn.localeCompare(a.appliedOn) || Number(b.id) - Number(a.id);
 
-// GET /api/v1/leaves?status=PENDING  (and APPROVED / REJECTED for the other tabs)
-// The SERVER must return only the logged-in manager's team (ask Naresh to confirm).
+// PENDING tab  -> GET /api/v1/leaves/pending-approvals  (only what I may approve, never my own)
+// APPROVED / REJECTED tabs -> GET /api/v1/leaves?status=APPROVED / REJECTED
+// Every leave record now carries employeeName and employeeCode from the backend.
 // The three calls run at the same time and share one result.
 let inflight = null;
 const fetchTeamLeaves = () => {
   if (!inflight) {
     inflight = (async () => {
       const [pending, approved, rejected] = await Promise.allSettled(
-        ["PENDING", "APPROVED", "REJECTED"].map((st) => request(`${ENDPOINTS.leaves}?status=${st}`))
+        [
+          ENDPOINTS.leavePendingApprovals,
+          `${ENDPOINTS.leaves}?status=APPROVED`,
+          `${ENDPOINTS.leaves}?status=REJECTED`,
+        ].map((url) => request(url))
       );
       if (pending.status === "rejected") throw pending.reason; // PENDING is the main list
       return [pending, approved, rejected]
