@@ -2,8 +2,10 @@ package com.hrms.backend.controller;
 
 import com.hrms.backend.entity.ExpenseClaim;
 import com.hrms.backend.service.ExpenseService;
+import com.hrms.backend.service.S3Service;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +45,23 @@ public class ExpenseController {
         return ResponseEntity.ok(expenseService.uploadReceipt(id, file, resolveActor(auth)));
     }
 
+    @Operation(summary = "Stream uploaded receipt image/PDF using Bearer token")
+    @GetMapping("/{id}/receipt")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> downloadReceipt(@PathVariable Long id) {
+        S3Service.DownloadedFile receipt = expenseService.downloadReceipt(id);
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(receipt.contentType());
+        } catch (Exception ex) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + receipt.fileName() + "\"")
+                .body(receipt.bytes());
+    }
+
     @Operation(summary = "Get presigned URL to view an uploaded receipt")
     @GetMapping("/{id}/receipt-url")
     @PreAuthorize("isAuthenticated()")
@@ -64,6 +83,17 @@ public class ExpenseController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getClaim(@PathVariable Long id) {
         return ResponseEntity.ok(expenseService.getClaim(id));
+    }
+
+    @Operation(summary = "Approve an expense claim with optional comment")
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> approveClaim(@PathVariable Long id,
+                                          @RequestBody(required = false) Map<String, Object> payload,
+                                          Authentication auth) {
+        String comment = (payload != null && payload.get("comment") != null)
+                ? payload.get("comment").toString() : null;
+        return ResponseEntity.ok(expenseService.approveClaim(id, comment, resolveActor(auth)));
     }
 
     @Operation(summary = "Manager approval step (PENDING -> MANAGER_APPROVED)")
@@ -89,6 +119,15 @@ public class ExpenseController {
         String ref = payload != null && payload.get("paymentReference") != null
                 ? payload.get("paymentReference").toString() : null;
         return ResponseEntity.ok(expenseService.markPaid(id, ref, resolveActor(auth)));
+    }
+
+    @Operation(summary = "Reject an expense claim via POST (comment/reason is mandatory)")
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'FINANCE_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> rejectClaimPost(@PathVariable Long id,
+                                             @RequestBody(required = false) Map<String, Object> payload,
+                                             Authentication auth) {
+        return rejectClaim(id, payload, auth);
     }
 
     @Operation(summary = "Reject an expense claim (comment/reason is mandatory)")
