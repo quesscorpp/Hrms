@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -86,43 +87,128 @@ public class AuthController {
                         "message", "Your account has been deactivated. Contact HR."
                 ));
             }
-
-            String token = jwtUtil.generateToken(user.getEmail());
-            String roleName = user.getRole().getName();
-
-            Optional<Employee> linkedEmployee = employeeRepository.findFirstByEmailIgnoreCase(user.getEmail());
-            Long employeeId = linkedEmployee.map(Employee::getId).orElse(null);
-            boolean employeeLinked = employeeId != null;
-
-            Organization org = user.getOrganization() != null
-                    ? user.getOrganization()
-                    : linkedEmployee.map(Employee::getOrganization).orElse(null);
-            String companyName = org != null ? org.getName() : null;
-            Long organizationId = org != null ? org.getId() : null;
-
-            response.put("token", token);
-            response.put("role", roleName);
-            response.put("employeeId", employeeId);
-            response.put("employeeLinked", employeeLinked);
-
-            Map<String, Object> userData = new HashMap<>();
-            userData.put("id", user.getId());
-            userData.put("email", user.getEmail());
-            userData.put("role", roleName);
-            userData.put("fullName", user.getFullName());
-            userData.put("employeeId", employeeId);
-            userData.put("employeeLinked", employeeLinked);
-            userData.put("companyName", companyName);
-            userData.put("organizationId", organizationId);
-            response.put("user", userData);
-
-            return ResponseEntity.ok(response);
+            return ResponseEntity.ok(buildAuthPayload(user));
         } else {
             response.put("status", 401);
             response.put("error", "Unauthorized");
             response.put("message", "Invalid email or password");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
         }
+    }
+
+    /**
+     * S-01: Issue a fresh JWT before the current token expires.
+     * Accepts Authorization: Bearer <currentToken> (recommended) or body { "token": "<currentToken>" }.
+     */
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refreshToken(HttpServletRequest request,
+                                          Authentication authentication,
+                                          @RequestBody(required = false) Map<String, String> body) {
+        String authHeader = request.getHeader("Authorization");
+        boolean headerPresent = authHeader != null && authHeader.startsWith("Bearer ");
+        String rawToken = headerPresent ? authHeader.substring(7).trim() : null;
+
+        if ((rawToken == null || rawToken.isBlank()) && body != null) {
+            if (body.get("token") != null && !body.get("token").isBlank()) {
+                rawToken = body.get("token").trim();
+            } else if (body.get("refreshToken") != null && !body.get("refreshToken").isBlank()) {
+                rawToken = body.get("refreshToken").trim();
+            }
+        }
+
+        if (rawToken == null || rawToken.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", 401,
+                    "error", "Unauthorized",
+                    "message", "Authorization Bearer token is required to refresh session"
+            ));
+        }
+
+        // If header was sent, JwtRequestFilter already checked signature, expiry, and blacklist
+        if (headerPresent && (authentication == null || !authentication.isAuthenticated())) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", 401,
+                    "error", "Unauthorized",
+                    "message", "Session token is invalid, expired, or logged out. Please log in again."
+            ));
+        }
+
+        String email;
+        try {
+            if (Boolean.TRUE.equals(jwtUtil.isTokenExpired(rawToken))) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                        "status", 401,
+                        "error", "Unauthorized",
+                        "message", "Token has expired. Please log in again."
+                ));
+            }
+            email = jwtUtil.extractUsername(rawToken);
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", 401,
+                    "error", "Unauthorized",
+                    "message", "Invalid token. Please log in again."
+            ));
+        }
+
+        Optional<User> userOptional = email != null
+                ? userRepository.findByEmailIgnoreCase(email.trim())
+                : Optional.empty();
+        if (userOptional.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", 401,
+                    "error", "Unauthorized",
+                    "message", "Account not found. Please log in again."
+            ));
+        }
+
+        User user = userOptional.get();
+        if (Boolean.FALSE.equals(user.getActive())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "status", 403,
+                    "error", "Forbidden",
+                    "message", "Your account has been deactivated. Contact HR."
+            ));
+        }
+
+        return ResponseEntity.ok(buildAuthPayload(user));
+    }
+
+    private Map<String, Object> buildAuthPayload(User user) {
+        String token = jwtUtil.generateToken(user.getEmail());
+        String roleName = user.getRole().getName();
+        long expiresInMinutes = jwtUtil.getExpirationMinutes();
+        Instant expiresAt = jwtUtil.extractExpiration(token).toInstant();
+
+        Optional<Employee> linkedEmployee = employeeRepository.findFirstByEmailIgnoreCase(user.getEmail());
+        Long employeeId = linkedEmployee.map(Employee::getId).orElse(null);
+        boolean employeeLinked = employeeId != null;
+
+        Organization org = user.getOrganization() != null
+                ? user.getOrganization()
+                : linkedEmployee.map(Employee::getOrganization).orElse(null);
+        String companyName = org != null ? org.getName() : null;
+        Long organizationId = org != null ? org.getId() : null;
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("token", token);
+        response.put("expiresInMinutes", expiresInMinutes);
+        response.put("expiresAt", expiresAt.toString());
+        response.put("role", roleName);
+        response.put("employeeId", employeeId);
+        response.put("employeeLinked", employeeLinked);
+
+        Map<String, Object> userData = new LinkedHashMap<>();
+        userData.put("id", user.getId());
+        userData.put("email", user.getEmail());
+        userData.put("role", roleName);
+        userData.put("fullName", user.getFullName());
+        userData.put("employeeId", employeeId);
+        userData.put("employeeLinked", employeeLinked);
+        userData.put("companyName", companyName);
+        userData.put("organizationId", organizationId);
+        response.put("user", userData);
+        return response;
     }
 
     @PostMapping("/signup")
@@ -168,7 +254,6 @@ public class AuthController {
         newUser.setFullName(fullName);
         newUser.setOrganization(organization);
 
-        // Public signup stays fixed to EMPLOYEE on the server (ignores any role sent in request body)
         Role role = roleRepository.findByName("EMPLOYEE")
                 .orElseThrow(() -> new RuntimeException("Role not found in database: EMPLOYEE"));
         newUser.setRole(role);

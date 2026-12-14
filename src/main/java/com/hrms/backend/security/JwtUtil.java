@@ -1,4 +1,3 @@
-
 package com.hrms.backend.security;
 
 import io.jsonwebtoken.Claims;
@@ -20,20 +19,29 @@ public class JwtUtil {
     @Value("${jwt.secret}")
     private String secret;
 
+    @Value("${jwt.expiration-ms:86400000}")
+    private long expirationMs = 86400000L; // Default: 24 hours (1440 minutes)
+
     private SecretKey getSigningKey() {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         return Keys.hmacShaKeyFor(keyBytes);
     }
 
-    private static final long EXPIRATION_TIME = 86400000;
-
     public String generateToken(String email) {
         return Jwts.builder()
                 .setSubject(email)
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION_TIME))
+                .setExpiration(new Date(System.currentTimeMillis() + expirationMs))
                 .signWith(getSigningKey(), SignatureAlgorithm.HS256)
                 .compact();
+    }
+
+    public long getExpirationMs() {
+        return expirationMs;
+    }
+
+    public long getExpirationMinutes() {
+        return expirationMs / 60_000L;
     }
 
     public String extractUsername(String token) {
@@ -54,7 +62,7 @@ public class JwtUtil {
         return claimsResolver.apply(claims);
     }
 
-    private Boolean isTokenExpired(String token) {
+    public Boolean isTokenExpired(String token) {
         return extractExpiration(token).before(new Date());
     }
 

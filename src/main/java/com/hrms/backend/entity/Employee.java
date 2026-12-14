@@ -161,6 +161,11 @@ public class Employee {
             this.status = "ACTIVE";
         }
     }
+    @Column(name = "registered_device_id", length = 255)
+    private String registeredDeviceId;
+
+    public String getRegisteredDeviceId() { return registeredDeviceId; }
+    public void setRegisteredDeviceId(String registeredDeviceId) { this.registeredDeviceId = registeredDeviceId; }
 
     @PreUpdate
     protected void onUpdate() {

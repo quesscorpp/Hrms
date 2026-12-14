@@ -79,6 +79,11 @@ public class Asset {
     public void setConditionStatus(String conditionStatus) { this.conditionStatus = conditionStatus; }
     public Long getAssignedEmployeeId() { return assignedEmployeeId; }
     public void setAssignedEmployeeId(Long assignedEmployeeId) { this.assignedEmployeeId = assignedEmployeeId; }
+    @Transient
+    private String assignedEmployeeName;
+
+    public String getAssignedEmployeeName() { return assignedEmployeeName; }
+    public void setAssignedEmployeeName(String assignedEmployeeName) { this.assignedEmployeeName = assignedEmployeeName; }
     public LocalDateTime getAssignedAt() { return assignedAt; }
     public void setAssignedAt(LocalDateTime assignedAt) { this.assignedAt = assignedAt; }
     public String getHandoverNotes() { return handoverNotes; }
