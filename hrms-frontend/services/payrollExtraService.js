@@ -48,6 +48,68 @@ export const processPayrollFull = async (month) => {
   };
 };
 
+// ---------- S-4.1 async payroll (Naresh N-4.2) ----------
+// POST /api/v1/payroll/process-async/{month}  -> 202 { jobId, payrollMonth, status:"QUEUED", statusUrl }
+// GET  /api/v1/payroll/jobs/{jobId}           -> { status: QUEUED | PROCESSING | COMPLETED | FAILED | DLQ,
+//                                                  totalEmployees, processedEmployees, failedEmployees, errorMessage,
+//                                                  attemptCount, maxAttempts }
+// FAILED = the worker will retry; DLQ = it failed 3 times and was moved to the dead-letter queue.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export const getPayrollJob = async (jobId) => {
+  const d = await request(ENDPOINTS.payrollJob(jobId));
+  const total = num(d?.totalEmployees);
+  const processed = num(d?.processedEmployees);
+  return {
+    status: String(d?.status || "").toUpperCase(),
+    total,
+    processed,
+    failed: num(d?.failedEmployees),
+    errorMessage: d?.errorMessage || "",
+    attempt: num(d?.attemptCount),
+    maxAttempts: num(d?.maxAttempts) || 3,
+    percent: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : null,
+  };
+};
+
+// Start the job, wait for it (polling every 2 s, at most 10 minutes) and return the SAME shape as processPayrollFull,
+// so the pages need no other change.  onProgress({ percent, processed, total }) is called after every poll.
+export const processPayrollAsync = async (month, onProgress) => {
+  const accepted = await request(ENDPOINTS.payrollProcessAsync(month), { method: "POST" });
+  const jobId = accepted?.jobId;
+  if (!jobId) throw new Error("The server did not return a payroll job id.");
+
+  let finished = false;
+  for (let i = 0; i < 300 && !finished; i += 1) {
+    const job = await getPayrollJob(jobId);
+    if (onProgress) onProgress({ percent: job.percent, processed: job.processed, total: job.total, status: job.status });
+    if (job.status === "COMPLETED") finished = true;
+    else if (job.status === "DLQ") {
+      throw new Error(job.errorMessage || `The payroll job failed ${job.maxAttempts} times. Ask the backend team to check the dead-letter queue.`);
+    } else await sleep(2000);
+  }
+  if (!finished) throw new Error("Payroll is still running. Open the Payroll page again in a few minutes to see the result.");
+
+  const draft = await request(ENDPOINTS.payrollDraftMonth(month));
+  const records = list(draft, "records", "content").map(normalizeRecord);
+  let errors = [];
+  try {
+    errors = await getProcessErrors(month);
+  } catch {
+    /* the error list is optional */
+  }
+  const sum = (f) => records.reduce((t, r) => t + (r[f] || 0), 0);
+  return {
+    message: "Payroll processed",
+    totalProcessed: records.length,
+    totalGross: sum("gross"),
+    totalDeductions: sum("deductions"),
+    totalNet: sum("net"),
+    errors,
+    records,
+  };
+};
+
 // GET /api/v1/payroll/process/{month}/status  -> { status, total, processed, failed }
 // OPTIONAL: if the backend has no such API the progress bar just keeps moving.
 export const getProcessStatus = async (month) => {
