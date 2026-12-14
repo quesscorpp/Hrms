@@ -9,6 +9,7 @@ import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.HolidayRepository;
 import com.hrms.backend.repository.LeaveRequestRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,9 @@ public class AttendanceAggregationService {
     private final LeaveRequestRepository leaveRequestRepository;
     private final AttendanceCalculationService calculationService;
 
+    @Value("${app.queue.worker.enabled:true}")
+    private boolean workerEnabled = true;
+
     public AttendanceAggregationService(EmployeeRepository employeeRepository,
                                         AttendanceRepository attendanceRepository,
                                         HolidayRepository holidayRepository,
@@ -41,6 +45,9 @@ public class AttendanceAggregationService {
     // Runs daily at 02:00 AM IST to finalize previous day's daily attendance statuses
     @Scheduled(cron = "0 0 2 * * *", zone = "Asia/Kolkata")
     public void runDailyAggregationJob() {
+        if (!workerEnabled) {
+            return;
+        }
         aggregateForDate(LocalDate.now().minusDays(1));
     }
 
