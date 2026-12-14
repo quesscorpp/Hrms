@@ -1,22 +1,20 @@
-
 package com.hrms.backend.entity;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.hrms.backend.audit.Audit;
-import com.hrms.backend.validation.ValidIndianMobileNumber;
 import com.hrms.backend.security.SensitiveDataEncryptor;
+import com.hrms.backend.validation.ValidIndianMobileNumber;
+import com.hrms.backend.validation.ValidPan;
+
+import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Pattern;
 
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
-import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.persistence.*;
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.Pattern;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -88,10 +86,7 @@ public class Employee {
 
     @Convert(converter = SensitiveDataEncryptor.class)
     @Column(name = "pan_number")
-    @Pattern(
-        regexp = "(?i)^$|^[A-Z]{5}[0-9]{4}[A-Z]$",
-        message = "Invalid PAN format"
-    )
+    @ValidPan
     private String panNumber;
 
     @Column(name = "aadhaar_number")
@@ -128,7 +123,7 @@ public class Employee {
         message = "Invalid IFSC code format"
     )
     private String ifscCode;
-    
+
     @Column(name = "resume_s3_url")
     private String resumeS3Url;
 

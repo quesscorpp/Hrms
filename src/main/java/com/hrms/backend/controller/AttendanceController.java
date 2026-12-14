@@ -1,5 +1,6 @@
 package com.hrms.backend.controller;
 
+import com.hrms.backend.dto.CheckInRequest;
 import com.hrms.backend.dto.DailyAttendanceResponse;
 import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.Employee;
@@ -7,6 +8,8 @@ import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
+
+import jakarta.validation.Valid;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -178,7 +181,7 @@ public class AttendanceController {
 
     @Operation(
             summary = "Employee check-in",
-            description = "Records an employee's attendance check-in for today and evaluates shift grace period"
+            description = "Records an employee's attendance check-in with validated GPS coordinates, Wi-Fi SSID, and device ID"
     )
     @ApiResponses({
             @ApiResponse(
@@ -191,10 +194,10 @@ public class AttendanceController {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Missing employeeId or employee already checked in today",
+                    description = "Invalid GPS/Wi-Fi payload, missing employeeId, or employee already checked in today",
                     content = @Content(
                             mediaType = "application/json",
-                            examples = @ExampleObject(value = "{\"message\":\"Already checked in today\",\"errors\":{}}")
+                            examples = @ExampleObject(value = "{\"message\":\"Validation failed\",\"errors\":{\"latitude\":[\"Invalid GPS latitude: must be a valid number between -90.0 and 90.0\"]}}")
                     )
             ),
             @ApiResponse(
@@ -213,20 +216,13 @@ public class AttendanceController {
                     required = true,
                     content = @Content(
                             mediaType = "application/json",
-                            examples = @ExampleObject(value = "{\"employeeId\":1}")
+                            schema = @Schema(implementation = CheckInRequest.class),
+                            examples = @ExampleObject(value = "{\"employeeId\":1,\"latitude\":17.4486,\"longitude\":78.3908,\"wifiSsid\":\"QuessCorp-Office-5G\",\"deviceId\":\"DEV-001\"}")
                     )
             )
-            @RequestBody Map<String, Long> payload) {
+            @Valid @RequestBody CheckInRequest payload) {
 
-        Long employeeId = payload.get("employeeId");
-
-        if (employeeId == null) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of(
-                            "message", "employeeId is required",
-                            "errors", Map.of()
-                    ));
-        }
+        Long employeeId = payload.getEmployeeId();
 
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
 
@@ -262,6 +258,10 @@ public class AttendanceController {
         attendance.setShift(emp.getShift());
         attendance.setAttendanceDate(today);
         attendance.setCheckInTime(now);
+        attendance.setLatitude(payload.getLatitude());
+        attendance.setLongitude(payload.getLongitude());
+        attendance.setWifiSsid(payload.getWifiSsid());
+        attendance.setDeviceId(payload.getDeviceId());
 
         calculationService.calculateAttendanceMetrics(
                 attendance, emp.getShift());

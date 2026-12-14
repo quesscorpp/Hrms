@@ -26,6 +26,8 @@ public class SalaryCalculationService {
     public static final double PF_WAGE_CEILING = 15000.0;
     public static final double ESI_RATE = 0.0175;
     public static final double ESI_GROSS_THRESHOLD = 21000.0;
+    public static final double OT_MULTIPLIER = 2.0;
+    public static final int STANDARD_SHIFT_HOURS = 8;
 
     private static final int CURRENCY_SCALE = 2;
     private static final RoundingMode ROUNDING_MODE = RoundingMode.HALF_UP;
@@ -60,12 +62,10 @@ public class SalaryCalculationService {
         this.salaryComponentRepository = salaryComponentRepository;
     }
 
-    // V-28: Convert double to BigDecimal safely
     private BigDecimal toBigDecimal(double value) {
         return BigDecimal.valueOf(value);
     }
 
-    // V-28: Round currency to 2 decimal places
     private BigDecimal roundCurrency(BigDecimal value) {
         return value.setScale(CURRENCY_SCALE, ROUNDING_MODE);
     }
@@ -74,7 +74,6 @@ public class SalaryCalculationService {
         return roundCurrency(toBigDecimal(value)).doubleValue();
     }
 
-    // Task N-16: Gross Salary = Basic + HRA + Allowances
     public double calculateGrossSalary(double basic, double hra, double allowances) {
         BigDecimal safeBasic = toBigDecimal(Math.max(0.0, basic));
         BigDecimal safeHra = toBigDecimal(Math.max(0.0, hra));
@@ -87,7 +86,6 @@ public class SalaryCalculationService {
         return roundCurrency(gross).doubleValue();
     }
 
-    // Tasks N-16 & N-17: Net Salary = Gross - Deductions, clamped to 0.0
     public double calculateNetSalary(double grossSalary, double totalDeductions) {
         BigDecimal gross = toBigDecimal(Math.max(0.0, grossSalary));
         BigDecimal deductions = toBigDecimal(Math.max(0.0, totalDeductions));
@@ -101,7 +99,19 @@ public class SalaryCalculationService {
         return roundCurrency(net).doubleValue();
     }
 
-    // Tasks N-17 & N-27: PF using live DB StatutoryConfig (falls back to 12% and Rs. 15,000 ceiling)
+    // Overtime Pay = (Basic / (workingDays * 8)) * 2.0 * approvedOtHours
+    public double calculateOvertimePay(double basicSalary, double approvedOtHours, int totalWorkingDays) {
+        if (basicSalary <= 0.0 || approvedOtHours <= 0.0 || totalWorkingDays <= 0) {
+            return 0.0;
+        }
+        BigDecimal totalMonthHours = BigDecimal.valueOf((long) totalWorkingDays * STANDARD_SHIFT_HOURS);
+        BigDecimal hourlyRate = toBigDecimal(basicSalary).divide(totalMonthHours, MathContext.DECIMAL128);
+        BigDecimal otPay = hourlyRate
+                .multiply(BigDecimal.valueOf(OT_MULTIPLIER))
+                .multiply(toBigDecimal(approvedOtHours));
+        return roundCurrency(otPay).doubleValue();
+    }
+
     public double calculatePF(double basicSalary) {
         if (basicSalary <= 0.0) {
             return 0.0;
@@ -128,7 +138,6 @@ public class SalaryCalculationService {
         return round2(pfWage * pfRate);
     }
 
-    // Tasks N-17 & N-27: ESI using live DB StatutoryConfig (falls back to 1.75% below Rs. 21,000)
     public double calculateESI(double grossSalary) {
         if (grossSalary <= 0.0) {
             return 0.0;
@@ -158,7 +167,6 @@ public class SalaryCalculationService {
         return round2(grossSalary * esiRate);
     }
 
-    // Tasks N-17 & N-27: Reads effective DB PT slabs first; falls back to default Indian state slabs
     public double calculateProfessionalTax(double grossSalary, String state) {
         if (grossSalary <= 0.0) {
             return 0.0;
@@ -219,7 +227,6 @@ public class SalaryCalculationService {
         };
     }
 
-    // Task N-21 / N-29: Evaluate dynamic salary formula
     public double evaluateFormulaComponent(
             String formulaString,
             double fixedAmount,
@@ -239,7 +246,6 @@ public class SalaryCalculationService {
         ).doubleValue();
     }
 
-    // Task N-22 / N-30: Mid-month revision arrears
     public double calculateMidMonthArrears(
             YearMonth payrollMonth,
             LocalDate revisionEffectiveDate,
@@ -254,7 +260,6 @@ public class SalaryCalculationService {
         ).doubleValue();
     }
 
-    // LOP Deduction = (Gross / Total Working Days) * LOP Days
     public double calculateLopDeduction(
             double grossSalary,
             int lopDays,
@@ -276,7 +281,6 @@ public class SalaryCalculationService {
         return roundCurrency(lopDeduction).doubleValue();
     }
 
-    // Full salary breakdown
     public Map<String, Object> calculateSalaryBreakdown(
             double basic,
             double hra,
@@ -286,10 +290,11 @@ public class SalaryCalculationService {
             int totalWorkingDays,
             String state) {
 
-        return calculateSalaryBreakdownWithArrears(
+        return calculateSalaryBreakdownWithArrearsAndOt(
                 basic,
                 hra,
                 allowances,
+                0.0,
                 0.0,
                 otherDeductions,
                 lopDays,
@@ -298,7 +303,6 @@ public class SalaryCalculationService {
         );
     }
 
-    // Task N-22 / N-30: Breakdown including mid-month arrears
     public Map<String, Object> calculateSalaryBreakdownWithArrears(
             double basic,
             double hra,
@@ -309,22 +313,51 @@ public class SalaryCalculationService {
             int totalWorkingDays,
             String state) {
 
+        return calculateSalaryBreakdownWithArrearsAndOt(
+                basic,
+                hra,
+                allowances,
+                arrears,
+                0.0,
+                otherDeductions,
+                lopDays,
+                totalWorkingDays,
+                state
+        );
+    }
+
+    public Map<String, Object> calculateSalaryBreakdownWithArrearsAndOt(
+            double basic,
+            double hra,
+            double allowances,
+            double arrears,
+            double approvedOtHours,
+            double otherDeductions,
+            int lopDays,
+            int totalWorkingDays,
+            String state) {
+
         double safeBasic = Math.max(0.0, basic);
         double safeHra = Math.max(0.0, hra);
         double safeAllowances = Math.max(0.0, allowances);
         double safeArrears = Math.max(0.0, arrears);
+        double safeOtHours = Math.max(0.0, approvedOtHours);
         double safeOtherDeductions = Math.max(0.0, otherDeductions);
 
-        double grossSalary = round2(
-                calculateGrossSalary(safeBasic, safeHra, safeAllowances) + safeArrears
-        );
+        double otPay = calculateOvertimePay(safeBasic, safeOtHours, totalWorkingDays);
+        double baseGross = calculateGrossSalary(safeBasic, safeHra, safeAllowances);
+
+        double grossSalary = roundCurrency(
+                toBigDecimal(baseGross)
+                        .add(toBigDecimal(safeArrears))
+                        .add(toBigDecimal(otPay))
+        ).doubleValue();
 
         double pf = calculatePF(safeBasic);
         double esi = calculateESI(grossSalary);
         double pt = calculateProfessionalTax(grossSalary, state);
-        double lopDeduction = calculateLopDeduction(grossSalary, lopDays, totalWorkingDays);
+        double lopDeduction = calculateLopDeduction(baseGross + safeArrears, lopDays, totalWorkingDays);
 
-        // V-28: Add deductions using BigDecimal
         BigDecimal totalDeductions = toBigDecimal(pf)
                 .add(toBigDecimal(esi))
                 .add(toBigDecimal(pt))
@@ -341,6 +374,8 @@ public class SalaryCalculationService {
         result.put("hra", round2(safeHra));
         result.put("allowances", round2(safeAllowances));
         result.put("arrears", round2(safeArrears));
+        result.put("approvedOtHours", round2(safeOtHours));
+        result.put("otPay", otPay);
         result.put("grossSalary", grossSalary);
         result.put("pf", pf);
         result.put("esi", esi);
@@ -356,21 +391,32 @@ public class SalaryCalculationService {
         return result;
     }
 
-    // Reads components from SalaryStructure and evaluates active DB formulas (N-29)
     public Map<String, Object> calculateFromStructure(
             SalaryStructure structure,
             int lopDays,
             int totalWorkingDays,
             double otherDeductions,
             String state) {
-        return calculateFromStructureWithArrears(
-                structure, 0.0, lopDays, totalWorkingDays, otherDeductions, state, LocalDate.now());
+        return calculateFromStructureWithArrearsAndOt(
+                structure, 0.0, 0.0, lopDays, totalWorkingDays, otherDeductions, state, LocalDate.now());
     }
 
-    // N-29 + N-30: Structure calculation with active DB formula evaluation and mid-month arrears
     public Map<String, Object> calculateFromStructureWithArrears(
             SalaryStructure structure,
             double arrears,
+            int lopDays,
+            int totalWorkingDays,
+            double otherDeductions,
+            String state,
+            LocalDate asOfDate) {
+        return calculateFromStructureWithArrearsAndOt(
+                structure, arrears, 0.0, lopDays, totalWorkingDays, otherDeductions, state, asOfDate);
+    }
+
+    public Map<String, Object> calculateFromStructureWithArrearsAndOt(
+            SalaryStructure structure,
+            double arrears,
+            double approvedOtHours,
             int lopDays,
             int totalWorkingDays,
             double otherDeductions,
@@ -383,7 +429,6 @@ public class SalaryCalculationService {
         LocalDate effectiveDate = (asOfDate != null) ? asOfDate : LocalDate.now();
 
         if (structure != null && structure.getComponents() != null) {
-            // Pass 1: resolve Basic and build formula variable map
             Map<String, BigDecimal> formulaVars = new HashMap<>();
             for (Map.Entry<String, Double> entry : structure.getComponents().entrySet()) {
                 if (entry.getKey() == null) continue;
@@ -403,7 +448,6 @@ public class SalaryCalculationService {
             formulaVars.put("Basic", BigDecimal.valueOf(basic));
             formulaVars.put("basic", BigDecimal.valueOf(basic));
 
-            // Load active DB formula components if repository is available
             Map<String, SalaryComponent> activeFormulaComponents = new HashMap<>();
             if (salaryComponentRepository != null) {
                 for (SalaryComponent sc : salaryComponentRepository.findAll()) {
@@ -421,7 +465,6 @@ public class SalaryCalculationService {
                 }
             }
 
-            // Pass 2: evaluate non-basic components using DB formula_string when configured
             for (Map.Entry<String, Double> entry : structure.getComponents().entrySet()) {
                 if (entry.getKey() == null) continue;
                 String rawKey = entry.getKey().trim();
@@ -453,11 +496,12 @@ public class SalaryCalculationService {
             }
         }
 
-        return calculateSalaryBreakdownWithArrears(
+        return calculateSalaryBreakdownWithArrearsAndOt(
                 basic,
                 hra,
                 allowances,
                 arrears,
+                approvedOtHours,
                 otherDeductions,
                 lopDays,
                 totalWorkingDays,
