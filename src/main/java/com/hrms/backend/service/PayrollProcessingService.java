@@ -219,7 +219,7 @@ public class PayrollProcessingService {
 
                 // Only APPROVED OT requests contribute to OT pay; PENDING/REJECTED yield 0 hours ($0 OT pay)
                 double approvedOtHours = otRequestRepository
-                        .findByEmployeeIdAndStatusAndOtDateBetween(emp.getId(), "APPROVED", startOfMonth, endOfMonth)
+                        .findByEmployee_IdAndStatusAndOtDateBetween(emp.getId(), "APPROVED", startOfMonth, endOfMonth)
                         .stream()
                         .map(OtRequest::getOtHours)
                         .filter(Objects::nonNull)

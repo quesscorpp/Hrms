@@ -1,6 +1,7 @@
 package com.hrms.backend.security;
 
 import com.hrms.backend.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,12 +27,19 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtRequestFilter jwtRequestFilter;
+    private final ApiRateLimitFilter apiRateLimitFilter;
 
     @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
     private String allowedOrigins;
 
-    public SecurityConfig(JwtRequestFilter jwtRequestFilter) {
+    @Autowired
+    public SecurityConfig(JwtRequestFilter jwtRequestFilter, ApiRateLimitFilter apiRateLimitFilter) {
         this.jwtRequestFilter = jwtRequestFilter;
+        this.apiRateLimitFilter = apiRateLimitFilter;
+    }
+
+    public SecurityConfig(JwtRequestFilter jwtRequestFilter) {
+        this(jwtRequestFilter, null);
     }
 
     @Bean
@@ -71,12 +79,19 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/recruitment/job-openings").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/recruitment/candidates").permitAll()
 
-                // Attendance RBAC (N-40, N-41)
+                // Attendance, Geofence & Regularization RBAC (N-02, N-03, N-05, S-02, S-04)
+                .requestMatchers(HttpMethod.PUT, "/api/v1/attendance/geofence", "/api/v1/admin/geofence-config")
+                    .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/attendance/regularizations/*/hr-regularize")
+                    .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/attendance/aggregate", "/api/v1/attendance/aggregate/**")
                     .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
                 .requestMatchers("/api/v1/attendance/**").authenticated()
 
-                // Employee Core RBAC (N-38, T-42 self-edit checked in EmployeeController)
+                // Overtime RBAC (N-04, S-04)
+                .requestMatchers("/api/v1/overtime/**").authenticated()
+
+                // Employee Core RBAC (N-38, S-03, T-42 self-edit checked in EmployeeController)
                 .requestMatchers(HttpMethod.POST, "/api/v1/employees", "/api/v1/employees/*/assign-shift")
                     .hasAnyRole("HR_ADMIN", "SUPER_ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/employees/**")
@@ -104,6 +119,10 @@ public class SecurityConfig {
                 .anyRequest().authenticated()
             )
             .addFilterBefore(jwtRequestFilter, UsernamePasswordAuthenticationFilter.class);
+
+        if (apiRateLimitFilter != null) {
+            http.addFilterBefore(apiRateLimitFilter, JwtRequestFilter.class);
+        }
 
         return http.build();
     }

@@ -12,21 +12,18 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Naresh's handler, kept in place.
- *
- * T-FE1 (Tintu): this is the @ControllerAdvice for PayrollValidationException and the new
- * ResourceNotFoundException. All answers now use the ApiResponse error envelope.
- *   PayrollValidationException -> 400, errorCode from the exception, details.employeeId = [id]
- *   ResourceNotFoundException  -> 404, errorCode RESOURCE_NOT_FOUND
- */
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class PayrollExceptionHandler {
 
+    @ExceptionHandler(StrictWorkTimeException.class)
+    public ResponseEntity<?> handleStrictWorkTime(StrictWorkTimeException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(ApiResponse.error(ex.getMessage(), ex.getErrorCode(), Map.of()));
+    }
+
     @ExceptionHandler(PayrollValidationException.class)
     public ResponseEntity<?> handlePayrollValidation(PayrollValidationException ex) {
-        // T-FE1: before: { employeeId, errorCode, message }. employeeId now sits in details.
         Map<String, List<String>> details = ex.getEmployeeId() == null
                 ? Map.of()
                 : Map.of("employeeId", List.of(String.valueOf(ex.getEmployeeId())));
@@ -34,7 +31,6 @@ public class PayrollExceptionHandler {
                 .body(ApiResponse.error(ex.getMessage(), ex.getErrorCode(), details));
     }
 
-    // T-FE1 (Tintu): new
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<?> handleResourceNotFound(ResourceNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -50,7 +46,6 @@ public class PayrollExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<?> handleResponseStatus(ResponseStatusException ex) {
         String message = ex.getReason() != null ? ex.getReason() : ex.getMessage();
-        // T-FE1: errorCode is the HTTP reason name, e.g. NOT_FOUND, CONFLICT
         String code = HttpStatus.resolve(ex.getStatusCode().value()) != null
                 ? HttpStatus.resolve(ex.getStatusCode().value()).name() : "ERROR";
         return ResponseEntity.status(ex.getStatusCode()).body(ApiResponse.error(message, code, Map.of()));

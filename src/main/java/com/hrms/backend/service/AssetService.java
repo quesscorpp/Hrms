@@ -86,19 +86,53 @@ public class AssetService {
 
     @Transactional(readOnly = true)
     public List<Asset> listAssets(String status, Long employeeId) {
+        List<Asset> assets;
         if (employeeId != null) {
-            return assetRepository.findByAssignedEmployeeIdOrderByUpdatedAtDesc(employeeId);
+            assets = assetRepository.findByAssignedEmployeeIdOrderByUpdatedAtDesc(employeeId);
+        } else if (status != null && !status.isBlank()) {
+            assets = assetRepository.findByStatusIgnoreCaseOrderByUpdatedAtDesc(status.trim());
+        } else {
+            assets = assetRepository.findAllByOrderByUpdatedAtDesc();
         }
-        if (status != null && !status.isBlank()) {
-            return assetRepository.findByStatusIgnoreCaseOrderByUpdatedAtDesc(status.trim());
-        }
-        return assetRepository.findAllByOrderByUpdatedAtDesc();
+        return enrichAssignedEmployeeNames(assets);
     }
 
     @Transactional(readOnly = true)
     public Asset getAsset(Long id) {
-        return assetRepository.findById(id)
+        Asset asset = assetRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Asset not found: " + id));
+        return enrichAssignedEmployeeName(asset);
+    }
+
+    private Asset enrichAssignedEmployeeName(Asset asset) {
+        if (asset != null && asset.getAssignedEmployeeId() != null) {
+            employeeRepository.findById(asset.getAssignedEmployeeId())
+                    .ifPresent(emp -> asset.setAssignedEmployeeName(
+                            com.hrms.backend.controller.ManagerController.resolveFullName(emp)));
+        }
+        return asset;
+    }
+
+    private List<Asset> enrichAssignedEmployeeNames(List<Asset> assets) {
+        if (assets == null || assets.isEmpty()) return assets;
+        java.util.Set<Long> empIds = assets.stream()
+                .map(Asset::getAssignedEmployeeId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        if (empIds.isEmpty()) return assets;
+
+        java.util.Map<Long, String> namesById = new java.util.HashMap<>();
+        for (Employee emp : employeeRepository.findAllById(empIds)) {
+            if (emp != null && emp.getId() != null) {
+                namesById.put(emp.getId(), com.hrms.backend.controller.ManagerController.resolveFullName(emp));
+            }
+        }
+        for (Asset asset : assets) {
+            if (asset.getAssignedEmployeeId() != null) {
+                asset.setAssignedEmployeeName(namesById.get(asset.getAssignedEmployeeId()));
+            }
+        }
+        return assets;
     }
 
     @Transactional

@@ -1,6 +1,7 @@
 package com.hrms.backend.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
@@ -54,7 +55,7 @@ public class Attendance {
     @Column(name = "status", nullable = false)
     private String status; // PRESENT, LATE, HALF_DAY, ABSENT, INCOMPLETE
 
-    // Task V-01: Client geofence, Wi-Fi, device, break, and regularization fields
+    // Task V-01 (V19) fields
     @Column(name = "latitude")
     private Double latitude;
 
@@ -75,6 +76,25 @@ public class Attendance {
 
     @Column(name = "is_regularized")
     private Boolean isRegularized = false;
+
+    // Task N-02 / N-03 / N-04 (V20) fields
+    @Column(name = "wifi_bssid", length = 100)
+    private String wifiBssid;
+
+    @Column(name = "liveness_selfie_url", columnDefinition = "TEXT")
+    private String livenessSelfieUrl;
+
+    @Column(name = "liveness_verified", nullable = false)
+    private Boolean livenessVerified = false;
+
+    @Column(name = "total_break_minutes", nullable = false)
+    private Integer totalBreakMinutes = 0;
+
+    @Column(name = "auto_break_deducted", nullable = false)
+    private Boolean autoBreakDeducted = false;
+
+    @Column(name = "comp_off_hours", nullable = false, precision = 5, scale = 2)
+    private BigDecimal compOffHours = BigDecimal.ZERO;
 
     public Attendance() {}
 
@@ -115,4 +135,17 @@ public class Attendance {
     public void setBreakEnd(LocalTime breakEnd) { this.breakEnd = breakEnd; }
     public Boolean getIsRegularized() { return isRegularized; }
     public void setIsRegularized(Boolean isRegularized) { this.isRegularized = isRegularized; }
+
+    public String getWifiBssid() { return wifiBssid; }
+    public void setWifiBssid(String wifiBssid) { this.wifiBssid = wifiBssid; }
+    public String getLivenessSelfieUrl() { return livenessSelfieUrl; }
+    public void setLivenessSelfieUrl(String livenessSelfieUrl) { this.livenessSelfieUrl = livenessSelfieUrl; }
+    public Boolean getLivenessVerified() { return livenessVerified; }
+    public void setLivenessVerified(Boolean livenessVerified) { this.livenessVerified = livenessVerified; }
+    public Integer getTotalBreakMinutes() { return totalBreakMinutes; }
+    public void setTotalBreakMinutes(Integer totalBreakMinutes) { this.totalBreakMinutes = totalBreakMinutes; }
+    public Boolean getAutoBreakDeducted() { return autoBreakDeducted; }
+    public void setAutoBreakDeducted(Boolean autoBreakDeducted) { this.autoBreakDeducted = autoBreakDeducted; }
+    public BigDecimal getCompOffHours() { return compOffHours; }
+    public void setCompOffHours(BigDecimal compOffHours) { this.compOffHours = compOffHours; }
 }

@@ -545,4 +545,21 @@ public class SalaryCalculationService {
                 state
         );
     }
+ // Task N-04: Paid OT requires manager-approved OT hours; unapproved hours earn 0.00 paid OT (logged as Comp-Off)
+    public double calculateApprovedOvertimePay(double monthlyBasicSalary,
+                                               int totalWorkingDays,
+                                               BigDecimal approvedOvertimeHours,
+                                               double overtimeMultiplier) {
+        if (monthlyBasicSalary <= 0.0 || totalWorkingDays <= 0
+                || approvedOvertimeHours == null || approvedOvertimeHours.compareTo(BigDecimal.ZERO) <= 0) {
+            return 0.0;
+        }
+        double effectiveMultiplier = overtimeMultiplier > 0.0 ? overtimeMultiplier : 1.5;
+        BigDecimal hourlyRate = toBigDecimal(monthlyBasicSalary)
+                .divide(BigDecimal.valueOf((long) totalWorkingDays * 8L), 6, RoundingMode.HALF_UP);
+        BigDecimal otPay = hourlyRate
+                .multiply(approvedOvertimeHours)
+                .multiply(BigDecimal.valueOf(effectiveMultiplier));
+        return roundCurrency(otPay).doubleValue();
+    }
 }
