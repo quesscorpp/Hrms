@@ -77,7 +77,7 @@ module "api" {
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.api_desired_count
-  environment        = local.api_environment
+  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "false" })
   secrets            = local.app_secrets
   log_group_name     = var.log_group_api
 
@@ -106,7 +106,7 @@ module "web" {
   capacity_provider_strategy = [{ capacity_provider = "FARGATE_SPOT", weight = 1 }]
 }
 
-# Worker: ASSUMPTION - same settings as the API until Naresh says what it runs.
+# Worker: same image as the API (Naresh confirmed). QUEUE_WORKER_ENABLED=true turns the queue worker on.
 # Keep desired_count 0 (the 23:30 job runs inside the API and would run twice).
 module "worker" {
   source = "../../../modules/ecs-service"
@@ -114,7 +114,7 @@ module "worker" {
   name               = "hrms-staging-worker"
   container_name     = "worker"
   cluster_arn        = data.aws_ecs_cluster.this.arn
-  image              = "${local.ecr_urls["hrms-worker"]}:${var.image_tag}"
+  image              = "${local.ecr_urls["hrms-api"]}:${var.image_tag}"
   cpu                = var.worker_cpu
   memory             = var.worker_memory
   execution_role_arn = local.execution_role_arn
@@ -122,7 +122,7 @@ module "worker" {
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.worker_desired_count
-  environment        = local.api_environment
+  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "true" })
   secrets            = local.app_secrets
   log_group_name     = var.log_group_worker
 
