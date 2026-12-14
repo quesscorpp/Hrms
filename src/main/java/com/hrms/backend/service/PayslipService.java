@@ -330,6 +330,9 @@ public class PayslipService {
         summary.put("ytdTax", round2(ytdTax));
         summary.put("ytdPf", round2(ytdPf));
         summary.put("ytdEsi", round2(ytdEsi));
+        double projectedAnnualTax = monthsProcessed > 0 ? round2((ytdTax / monthsProcessed) * 12.0) : 0.0;
+        double annualTaxLimit = Math.max(2500.0, projectedAnnualTax);
+        summary.put("annualTaxLimit", annualTaxLimit);
         summary.put("annualPfLimit", annualPfLimit);
         summary.put("annualEsiLimit", annualEsiLimit);
         return summary;

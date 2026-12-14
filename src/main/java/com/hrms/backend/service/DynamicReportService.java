@@ -7,11 +7,12 @@ import com.hrms.backend.repository.PayrollRepository;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,11 +22,15 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DynamicReportService {
@@ -34,11 +39,20 @@ public class DynamicReportService {
 
     private final EmployeeRepository employeeRepository;
     private final PayrollRepository payrollRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public DynamicReportService(EmployeeRepository employeeRepository,
                                 PayrollRepository payrollRepository) {
+        this(employeeRepository, payrollRepository, null);
+    }
+
+    @Autowired
+    public DynamicReportService(EmployeeRepository employeeRepository,
+                                PayrollRepository payrollRepository,
+                                JdbcTemplate jdbcTemplate) {
         this.employeeRepository = employeeRepository;
         this.payrollRepository = payrollRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Transactional(readOnly = true)
@@ -49,34 +63,57 @@ public class DynamicReportService {
                                              String month,
                                              int page,
                                              int size) {
+        return previewReport(type, organizationId, status, department, null, month, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> previewReport(String type,
+                                             Long organizationId,
+                                             String status,
+                                             String department,
+                                             Long departmentId,
+                                             String month,
+                                             LocalDate fromDate,
+                                             LocalDate toDate,
+                                             int page,
+                                             int size) {
         String normalizedType = normalizeType(type);
+        String resolvedDepartment = resolveDepartmentName(department, departmentId);
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 200);
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.ASC, "id"));
 
-        List<Object> rows = new ArrayList<>();
-        long totalElements;
-        int totalPages;
+        List<Object> allMatching = new ArrayList<>();
 
         if ("EMPLOYEES".equals(normalizedType)) {
-            Page<Employee> empPage = employeeRepository.findAll(pageable);
-            totalElements = empPage.getTotalElements();
-            totalPages = empPage.getTotalPages();
-            for (Employee e : empPage.getContent()) {
-                if (matchesEmployeeFilters(e, organizationId, status, department)) {
-                    rows.add(toEmployeeRow(e));
+            int batchPage = 0;
+            Page<Employee> batch;
+            do {
+                batch = employeeRepository.findAll(PageRequest.of(batchPage++, STREAM_BATCH_SIZE, Sort.by(Sort.Direction.ASC, "id")));
+                for (Employee e : batch.getContent()) {
+                    if (matchesEmployeeFilters(e, organizationId, status, resolvedDepartment, fromDate, toDate)) {
+                        allMatching.add(toEmployeeRow(e));
+                    }
                 }
-            }
+            } while (batch.hasNext());
         } else {
-            Page<Payroll> payPage = payrollRepository.findAll(pageable);
-            totalElements = payPage.getTotalElements();
-            totalPages = payPage.getTotalPages();
-            for (Payroll p : payPage.getContent()) {
-                if (matchesPayrollFilters(p, month)) {
-                    rows.add(toPayrollRow(p));
+            Set<Long> allowedEmpIds = resolveEmployeeIdsForDepartment(organizationId, resolvedDepartment);
+            int batchPage = 0;
+            Page<Payroll> batch;
+            do {
+                batch = payrollRepository.findAll(PageRequest.of(batchPage++, STREAM_BATCH_SIZE, Sort.by(Sort.Direction.ASC, "id")));
+                for (Payroll p : batch.getContent()) {
+                    if (matchesPayrollFilters(p, month, fromDate, toDate, allowedEmpIds)) {
+                        allMatching.add(toPayrollRow(p));
+                    }
                 }
-            }
+            } while (batch.hasNext());
         }
+
+        long totalElements = allMatching.size();
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
+        int fromIdx = Math.min(safePage * safeSize, allMatching.size());
+        int toIdx = Math.min(fromIdx + safeSize, allMatching.size());
+        List<Object> pageRows = allMatching.subList(fromIdx, toIdx);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("reportType", normalizedType);
@@ -84,8 +121,9 @@ public class DynamicReportService {
         result.put("size", safeSize);
         result.put("totalElements", totalElements);
         result.put("totalPages", totalPages);
-        result.put("rowCount", rows.size());
-        result.put("rows", rows);
+        result.put("rowCount", pageRows.size());
+        result.put("rows", pageRows);
+        result.put("content", pageRows);
         return result;
     }
 
@@ -96,7 +134,21 @@ public class DynamicReportService {
                           String department,
                           String month,
                           OutputStream outputStream) throws IOException {
+        streamCsv(type, organizationId, status, department, null, month, null, null, outputStream);
+    }
+
+    @Transactional(readOnly = true)
+    public void streamCsv(String type,
+                          Long organizationId,
+                          String status,
+                          String department,
+                          Long departmentId,
+                          String month,
+                          LocalDate fromDate,
+                          LocalDate toDate,
+                          OutputStream outputStream) throws IOException {
         String normalizedType = normalizeType(type);
+        String resolvedDepartment = resolveDepartmentName(department, departmentId);
         BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
 
         if ("EMPLOYEES".equals(normalizedType)) {
@@ -107,7 +159,7 @@ public class DynamicReportService {
             do {
                 batch = employeeRepository.findAll(PageRequest.of(page++, STREAM_BATCH_SIZE, Sort.by("id")));
                 for (Employee e : batch.getContent()) {
-                    if (!matchesEmployeeFilters(e, organizationId, status, department)) continue;
+                    if (!matchesEmployeeFilters(e, organizationId, status, resolvedDepartment, fromDate, toDate)) continue;
                     writer.write(String.join(",",
                             csv(e.getId()),
                             csv(e.getEmployeeCode()),
@@ -124,6 +176,7 @@ public class DynamicReportService {
                 writer.flush();
             } while (batch.hasNext());
         } else {
+            Set<Long> allowedEmpIds = resolveEmployeeIdsForDepartment(organizationId, resolvedDepartment);
             writer.write("ID,EmployeeId,PayrollMonth,GrossSalary,TotalDeductions,NetSalary,Status");
             writer.newLine();
             int page = 0;
@@ -131,7 +184,7 @@ public class DynamicReportService {
             do {
                 batch = payrollRepository.findAll(PageRequest.of(page++, STREAM_BATCH_SIZE, Sort.by("id")));
                 for (Payroll p : batch.getContent()) {
-                    if (!matchesPayrollFilters(p, month)) continue;
+                    if (!matchesPayrollFilters(p, month, fromDate, toDate, allowedEmpIds)) continue;
                     writer.write(String.join(",",
                             csv(p.getId()),
                             csv(p.getEmployeeId()),
@@ -155,7 +208,21 @@ public class DynamicReportService {
                            String department,
                            String month,
                            OutputStream outputStream) throws IOException {
+        streamXlsx(type, organizationId, status, department, null, month, null, null, outputStream);
+    }
+
+    @Transactional(readOnly = true)
+    public void streamXlsx(String type,
+                           Long organizationId,
+                           String status,
+                           String department,
+                           Long departmentId,
+                           String month,
+                           LocalDate fromDate,
+                           LocalDate toDate,
+                           OutputStream outputStream) throws IOException {
         String normalizedType = normalizeType(type);
+        String resolvedDepartment = resolveDepartmentName(department, departmentId);
         try (SXSSFWorkbook workbook = new SXSSFWorkbook(100)) {
             workbook.setCompressTempFiles(true);
             Sheet sheet = workbook.createSheet(normalizedType);
@@ -168,7 +235,7 @@ public class DynamicReportService {
                 do {
                     batch = employeeRepository.findAll(PageRequest.of(page++, STREAM_BATCH_SIZE, Sort.by("id")));
                     for (Employee e : batch.getContent()) {
-                        if (!matchesEmployeeFilters(e, organizationId, status, department)) continue;
+                        if (!matchesEmployeeFilters(e, organizationId, status, resolvedDepartment, fromDate, toDate)) continue;
                         writeRow(sheet, rowIdx++,
                                 str(e.getId()), str(e.getEmployeeCode()), str(e.getFirstName()), str(e.getLastName()),
                                 str(e.getEmail()), str(e.getDepartment()), str(e.getDesignation()),
@@ -176,13 +243,14 @@ public class DynamicReportService {
                     }
                 } while (batch.hasNext());
             } else {
+                Set<Long> allowedEmpIds = resolveEmployeeIdsForDepartment(organizationId, resolvedDepartment);
                 writeRow(sheet, rowIdx++, "ID", "EmployeeId", "PayrollMonth", "GrossSalary", "TotalDeductions", "NetSalary", "Status");
                 int page = 0;
                 Page<Payroll> batch;
                 do {
                     batch = payrollRepository.findAll(PageRequest.of(page++, STREAM_BATCH_SIZE, Sort.by("id")));
                     for (Payroll p : batch.getContent()) {
-                        if (!matchesPayrollFilters(p, month)) continue;
+                        if (!matchesPayrollFilters(p, month, fromDate, toDate, allowedEmpIds)) continue;
                         writeRow(sheet, rowIdx++,
                                 str(p.getId()), str(p.getEmployeeId()), str(p.getPayrollMonth()),
                                 str(p.getGrossSalary()), str(p.getTotalDeductions()), str(p.getNetSalary()), str(p.getStatus()));
@@ -196,6 +264,39 @@ public class DynamicReportService {
         }
     }
 
+    private String resolveDepartmentName(String department, Long departmentId) {
+        if (department != null && !department.isBlank()) {
+            return department.trim();
+        }
+        if (departmentId != null && jdbcTemplate != null) {
+            try {
+                return jdbcTemplate.queryForObject(
+                        "SELECT name FROM departments WHERE id = ?", String.class, departmentId);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private Set<Long> resolveEmployeeIdsForDepartment(Long organizationId, String department) {
+        if (organizationId == null && (department == null || department.isBlank())) {
+            return null;
+        }
+        Set<Long> ids = new HashSet<>();
+        int page = 0;
+        Page<Employee> batch;
+        do {
+            batch = employeeRepository.findAll(PageRequest.of(page++, STREAM_BATCH_SIZE, Sort.by("id")));
+            for (Employee e : batch.getContent()) {
+                if (matchesEmployeeFilters(e, organizationId, null, department, null, null)) {
+                    ids.add(e.getId());
+                }
+            }
+        } while (batch.hasNext());
+        return ids;
+    }
+
     private String normalizeType(String type) {
         String resolved = (type == null || type.isBlank()) ? "EMPLOYEES" : type.trim().toUpperCase(Locale.ROOT);
         if (!"EMPLOYEES".equals(resolved) && !"PAYROLL".equals(resolved)) {
@@ -204,7 +305,12 @@ public class DynamicReportService {
         return resolved;
     }
 
-    private boolean matchesEmployeeFilters(Employee e, Long organizationId, String status, String department) {
+    private boolean matchesEmployeeFilters(Employee e,
+                                           Long organizationId,
+                                           String status,
+                                           String department,
+                                           LocalDate fromDate,
+                                           LocalDate toDate) {
         if (organizationId != null) {
             Long empOrgId = e.getOrganization() != null ? e.getOrganization().getId() : null;
             if (!organizationId.equals(empOrgId)) return false;
@@ -215,12 +321,33 @@ public class DynamicReportService {
         if (department != null && !department.isBlank() && (e.getDepartment() == null || !department.trim().equalsIgnoreCase(e.getDepartment()))) {
             return false;
         }
+        if (fromDate != null && (e.getJoiningDate() == null || e.getJoiningDate().isBefore(fromDate))) {
+            return false;
+        }
+        if (toDate != null && (e.getJoiningDate() == null || e.getJoiningDate().isAfter(toDate))) {
+            return false;
+        }
         return true;
     }
 
-    private boolean matchesPayrollFilters(Payroll p, String month) {
-        if (month != null && !month.isBlank()) {
-            return month.trim().equalsIgnoreCase(p.getPayrollMonth());
+    private boolean matchesPayrollFilters(Payroll p,
+                                          String month,
+                                          LocalDate fromDate,
+                                          LocalDate toDate,
+                                          Set<Long> allowedEmpIds) {
+        if (allowedEmpIds != null && !allowedEmpIds.contains(p.getEmployeeId())) {
+            return false;
+        }
+        if (month != null && !month.isBlank() && !month.trim().equalsIgnoreCase(p.getPayrollMonth())) {
+            return false;
+        }
+        if (fromDate != null && p.getPayrollMonth() != null) {
+            String fromYm = YearMonth.from(fromDate).toString();
+            if (p.getPayrollMonth().compareTo(fromYm) < 0) return false;
+        }
+        if (toDate != null && p.getPayrollMonth() != null) {
+            String toYm = YearMonth.from(toDate).toString();
+            if (p.getPayrollMonth().compareTo(toYm) > 0) return false;
         }
         return true;
     }

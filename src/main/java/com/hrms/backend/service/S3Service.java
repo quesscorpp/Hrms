@@ -4,10 +4,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -18,10 +20,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
 public class S3Service {
+
+    public record DownloadedFile(byte[] bytes, String contentType, String fileName) {}
 
     @Value("${app.storage.type:local}")
     private String storageType;
@@ -118,5 +123,67 @@ public class S3Service {
 
             return presigner.presignGetObject(presignRequest).url().toString();
         }
+    }
+
+    // Streams raw file bytes (works for both local storage and S3)
+    public DownloadedFile downloadFile(String fileUrl) throws IOException {
+        if (fileUrl == null || fileUrl.isBlank()) {
+            throw new IOException("File URL is empty");
+        }
+
+        if ("local".equalsIgnoreCase(storageType)) {
+            String relativePath = fileUrl.contains("/uploads/")
+                    ? fileUrl.substring(fileUrl.indexOf("/uploads/") + 9)
+                    : (fileUrl.startsWith("/") ? fileUrl.substring(1) : fileUrl);
+
+            Path basePath = Paths.get(localUploadDir).toAbsolutePath().normalize();
+            Path targetPath = basePath.resolve(relativePath).normalize();
+            if (!targetPath.startsWith(basePath)) {
+                throw new IOException("Invalid file path");
+            }
+            if (!Files.exists(targetPath) || !Files.isRegularFile(targetPath)) {
+                throw new IOException("File not found: " + relativePath);
+            }
+
+            byte[] bytes = Files.readAllBytes(targetPath);
+            String fileName = targetPath.getFileName().toString();
+            String contentType = Files.probeContentType(targetPath);
+            if (contentType == null || contentType.isBlank()) {
+                contentType = guessContentType(fileName);
+            }
+            return new DownloadedFile(bytes, contentType, fileName);
+        }
+
+        String fileKey = fileUrl.contains(".amazonaws.com/")
+                ? fileUrl.substring(fileUrl.indexOf(".amazonaws.com/") + 15)
+                : fileUrl;
+
+        try (S3Client s3Client = S3Client.builder()
+                .region(Region.of(region))
+                .credentialsProvider(DefaultCredentialsProvider.create())
+                .build()) {
+
+            ResponseBytes<GetObjectResponse> objectBytes = s3Client.getObjectAsBytes(
+                    GetObjectRequest.builder()
+                            .bucket(bucketName)
+                            .key(fileKey)
+                            .build());
+
+            String fileName = fileKey.contains("/") ? fileKey.substring(fileKey.lastIndexOf('/') + 1) : fileKey;
+            String contentType = objectBytes.response().contentType();
+            if (contentType == null || contentType.isBlank()) {
+                contentType = guessContentType(fileName);
+            }
+            return new DownloadedFile(objectBytes.asByteArray(), contentType, fileName);
+        }
+    }
+
+    private String guessContentType(String fileName) {
+        String lower = fileName != null ? fileName.toLowerCase(Locale.ROOT) : "";
+        if (lower.endsWith(".pdf")) return "application/pdf";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        return "application/octet-stream";
     }
 }

@@ -19,6 +19,9 @@ public class ExpenseClaim {
     @Column(name = "employee_id", nullable = false)
     private Long employeeId;
 
+    @Transient
+    private String employeeName;
+
     @Column(nullable = false, length = 200)
     private String title;
 
@@ -85,6 +88,8 @@ public class ExpenseClaim {
     public void setOrganizationId(Long organizationId) { this.organizationId = organizationId; }
     public Long getEmployeeId() { return employeeId; }
     public void setEmployeeId(Long employeeId) { this.employeeId = employeeId; }
+    public String getEmployeeName() { return employeeName; }
+    public void setEmployeeName(String employeeName) { this.employeeName = employeeName; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
     public String getCategory() { return category; }
@@ -95,6 +100,12 @@ public class ExpenseClaim {
     public void setCurrency(String currency) { this.currency = currency; }
     public LocalDate getExpenseDate() { return expenseDate; }
     public void setExpenseDate(LocalDate expenseDate) { this.expenseDate = expenseDate; }
+    public LocalDate getClaimDate() { return expenseDate; }
+    public void setClaimDate(LocalDate claimDate) {
+        if (claimDate != null) {
+            this.expenseDate = claimDate;
+        }
+    }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public String getReceiptUrl() { return receiptUrl; }

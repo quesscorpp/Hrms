@@ -33,11 +33,22 @@ public class OffboardingController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    @Operation(summary = "List offboarding requests with optional status filter")
+    @Operation(summary = "List offboarding requests with Kanban status, exitDate, employeeName, and blockers")
     @GetMapping
     @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'IT_ADMIN', 'MANAGER', 'SUPER_ADMIN')")
     public ResponseEntity<?> listRequests(@RequestParam(required = false) String status) {
-        return ResponseEntity.ok(offboardingService.listRequests(status));
+        return ResponseEntity.ok(offboardingService.listKanbanCards(status));
+    }
+
+    @Operation(summary = "Update offboarding Kanban status (HR_PENDING, IT_PENDING, FINANCE_PENDING, COMPLETED)")
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'FINANCE_ADMIN', 'IT_ADMIN', 'MANAGER', 'SUPER_ADMIN')")
+    public ResponseEntity<?> updateKanbanStatus(@PathVariable Long id,
+                                                @RequestBody Map<String, Object> payload,
+                                                Authentication auth) {
+        String status = payload != null && payload.get("status") != null
+                ? payload.get("status").toString() : null;
+        return ResponseEntity.ok(offboardingService.updateKanbanStatus(id, status, resolveActor(auth)));
     }
 
     @Operation(summary = "Get offboarding clearance checklist summary including F&F blockers")
