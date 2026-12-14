@@ -2,7 +2,7 @@ name: Deploy to staging (test)
 
 # Manual only. Start it from the Actions tab with "Run workflow".
 # It builds ARM64 images, pushes them to ECR, registers a new task definition
-# revision and updates the service. It never changes the desired count.
+# revision and updates the service (the api image also updates the worker). It never changes the desired count.
 on:
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
           - name: api
             repo: hrms-api
             context: .
-            service: hrms-staging-api
+            service: hrms-staging-api hrms-staging-worker
             build_args: ""
           - name: web
             repo: hrms-web
@@ -90,8 +90,10 @@ jobs:
           IMAGE: ${{ env.ECR_REGISTRY }}/${{ matrix.repo }}:${{ env.TAG }}
         run: |
           set -euo pipefail
-          aws ecs describe-task-definition --task-definition "${{ matrix.service }}" --query taskDefinition --output json > current.json
-          jq --arg img "$IMAGE" '.containerDefinitions[0].image = $img | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' current.json > new.json
-          NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text)
-          aws ecs update-service --cluster "$CLUSTER" --service "${{ matrix.service }}" --task-definition "$NEW_ARN" --query service.serviceName --output text
-          echo "Deployed $IMAGE as $NEW_ARN"
+          for SVC in ${{ matrix.service }}; do
+            aws ecs describe-task-definition --task-definition "$SVC" --query taskDefinition --output json > current.json
+            jq --arg img "$IMAGE" '.containerDefinitions[0].image = $img | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' current.json > new.json
+            NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text)
+            aws ecs update-service --cluster "$CLUSTER" --service "$SVC" --task-definition "$NEW_ARN" --query service.serviceName --output text
+            echo "Deployed $IMAGE to $SVC as $NEW_ARN"
+          done
