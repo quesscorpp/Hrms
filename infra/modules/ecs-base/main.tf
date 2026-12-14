@@ -35,18 +35,27 @@ resource "aws_iam_role_policy" "task_s3" {
   role  = aws_iam_role.task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = var.s3_bucket_arns
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject" ]
-        Resource = [for a in var.s3_bucket_arns : "${a}/*"]
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = var.s3_bucket_arns
+        },
+        {
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject"]
+          Resource = [for a in var.s3_bucket_arns : "${a}/*"]
+        }
+      ],
+      length(var.kms_key_arns) == 0 ? [] : [
+        {
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
+          Resource = var.kms_key_arns
+        }
+      ]
+    )
   })
 }
 
@@ -58,7 +67,7 @@ resource "aws_iam_role_policy" "task_ses" {
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["ses:SendTemplatedEmail"]
+      Action   = ["ses:SendEmail", "ses:SendTemplatedEmail"]
       Resource = var.ses_identity_arns
     }]
   })

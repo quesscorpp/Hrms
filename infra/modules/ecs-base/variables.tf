@@ -15,3 +15,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "kms_key_arns" {
+  description = "KMS keys the app may use to read and write encrypted buckets."
+  type        = list(string)
+  default     = []
+}
