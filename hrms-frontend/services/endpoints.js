@@ -89,6 +89,23 @@ export const ENDPOINTS = {
   expenseReceipt: (id) => `/api/v1/expenses/${id}/receipt`, // GET file (needs the login token)
   assetHandoversPending: "/api/v1/assets/handovers/pending", // GET
   assetHandoverApprove: (id) => `/api/v1/assets/handovers/${id}/approve`, // POST { comment }
+  authRefresh: "/api/v1/auth/refresh", // POST (Bearer token) -> new token, expiresInMinutes, expiresAt
+  geofence: "/api/v1/attendance/geofence", // GET / PUT (HR Admin, Super Admin)
+  overtimeRequests: "/api/v1/overtime/requests", // GET ?status=
+  overtimePending: "/api/v1/overtime/requests/pending-approvals", // GET
+  overtimeApprove: (id) => `/api/v1/overtime/requests/${id}/approve`, // POST { comment }
+  overtimeReject: (id) => `/api/v1/overtime/requests/${id}/reject`, // POST { comment } mandatory
+  overtimeBulk: "/api/v1/overtime/requests/bulk-action", // POST { ids, action, comment }
+  regularizations: "/api/v1/attendance/regularizations", // GET ?status=
+  regularizationsPending: "/api/v1/attendance/regularizations/pending-approvals", // GET
+  regularizationApprove: (id) => `/api/v1/attendance/regularizations/${id}/approve`,
+  regularizationReject: (id) => `/api/v1/attendance/regularizations/${id}/reject`,
+  regularizationHr: (id) => `/api/v1/attendance/regularizations/${id}/hr-regularize`, // HR final step
+  regularizationBulk: "/api/v1/attendance/regularizations/bulk-action",
+  assets: "/api/v1/assets", // GET ?status=&employeeId=  |  POST create
+  asset: (id) => `/api/v1/assets/${id}`, // DELETE
+  assetAssign: (id) => `/api/v1/assets/${id}/assign`, // POST { employeeId, conditionStatus, handoverNotes }
+  assetReturn: (id) => `/api/v1/assets/${id}/return`, // POST { conditionStatus, handoverNotes }
   offboarding: "/api/v1/offboarding", // GET
   offboardingRecord: (id) => `/api/v1/offboarding/${id}`, // PATCH { status }
   reports: "/api/v1/reports", // GET reportType, fromDate, toDate, departmentId, page, size
