@@ -169,6 +169,8 @@ export default function ManagerApprovals() {
   const [selectedId, setSelectedId] = useState(null); // side panel
   const [comment, setComment] = useState(""); // comment box in the side panel
   const [rejecting, setRejecting] = useState(null); // { request, initialReason }
+  const [checked, setChecked] = useState(() => new Set()); // S-5.1: ticked rows for "Approve Selected"
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     Promise.all([getManagerTeam(), getTeamLeaveRequests()])
@@ -219,6 +221,45 @@ export default function ManagerApprovals() {
     } finally {
       setBusyId(null);
     }
+  };
+
+  // ----- S-5.1 Approve Selected: the rows turn Approved at once (optimistic), the server calls follow.
+  //       A request the server refuses goes back to Pending with the backend's reason.
+  const toggleChecked = (id) =>
+    setChecked((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allChecked = shown.length > 0 && shown.every((r) => checked.has(r.id));
+  const toggleAll = () => setChecked(allChecked ? new Set() : new Set(shown.map((r) => r.id)));
+
+  const handleBulkApprove = async () => {
+    const chosen = requests.filter((r) => checked.has(r.id) && r.status === "PENDING");
+    if (chosen.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setError("");
+    setChecked(new Set());
+    const ids = new Set(chosen.map((r) => r.id));
+    setRequests((list) => list.map((r) => (ids.has(r.id) ? { ...r, status: "APPROVED" } : r)));
+
+    const failed = [];
+    for (const r of chosen) {
+      try {
+        await approveLeave(r.id, "");
+      } catch (err) {
+        failed.push({ id: r.id, name: r.employeeName, message: err.message || "failed" });
+      }
+    }
+    if (failed.length > 0) {
+      const failedIds = new Set(failed.map((f) => f.id));
+      setRequests((list) => list.map((r) => (failedIds.has(r.id) ? { ...r, status: "PENDING" } : r)));
+      setError(`${failed.length} could not be approved: ${failed.map((f) => `${f.name} (${f.message})`).join("; ")}`);
+    }
+    if (chosen.length - failed.length > 0) showToast(`${chosen.length - failed.length} leave request(s) approved`);
+    notifyApprovalsChanged();
+    setBulkBusy(false);
   };
 
   // ----- Reject: called by the modal with the reason -----
@@ -306,7 +347,10 @@ export default function ManagerApprovals() {
             <button
               key={t.key}
               type="button"
-              onClick={() => setTab(t.key)}
+              onClick={() => {
+                setTab(t.key);
+                setChecked(new Set());
+              }}
               className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${
                 tab === t.key ? "bg-sky-500/20 text-sky-300" : "bg-slate-700/40 text-slate-400 hover:text-white"
               }`}
@@ -314,12 +358,28 @@ export default function ManagerApprovals() {
               {t.label} ({loading ? "..." : count(t.key)})
             </button>
           ))}
+          {tab === "PENDING" && (
+            <button
+              type="button"
+              onClick={handleBulkApprove}
+              disabled={checked.size === 0 || bulkBusy}
+              className="ml-auto flex items-center gap-1.5 rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Check size={14} strokeWidth={3} />
+              {bulkBusy ? "Approving..." : `Approve Selected (${checked.size})`}
+            </button>
+          )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
+                {tab === "PENDING" && (
+                  <th className="w-10 px-5 py-3">
+                    <input type="checkbox" aria-label="Select all pending requests" checked={allChecked} onChange={toggleAll} />
+                  </th>
+                )}
                 <th className="px-5 py-3 font-medium">Employee</th>
                 <th className="px-5 py-3 font-medium">Leave type</th>
                 <th className="px-5 py-3 font-medium">Dates</th>
@@ -353,6 +413,16 @@ export default function ManagerApprovals() {
                   const status = REQUEST_STATUSES.find((s) => s.key === r.status);
                   return (
                     <tr key={r.id} className="border-t border-white/10 hover:bg-white/5">
+                      {tab === "PENDING" && (
+                        <td className="w-10 px-5 py-3.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select the leave request of ${r.employeeName}`}
+                            checked={checked.has(r.id)}
+                            onChange={() => toggleChecked(r.id)}
+                          />
+                        </td>
+                      )}
                       <td className="px-5 py-3.5">
                         <button
                           type="button"
