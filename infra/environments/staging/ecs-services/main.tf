@@ -26,6 +26,16 @@ data "terraform_remote_state" "ecs_base" {
   }
 }
 
+# ALB outputs: the target groups the api and web services must register with
+data "terraform_remote_state" "alb" {
+  backend = "s3"
+  config = {
+    bucket = "quesscorp-hrms-terraform-state-056816919054"
+    key    = "staging/alb/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
 # ecs-base outputs the cluster name only, so look up its ARN
 data "aws_ecs_cluster" "this" {
   cluster_name = data.terraform_remote_state.ecs_base.outputs.cluster_name
@@ -77,6 +87,7 @@ module "api" {
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.api_desired_count
+  target_group_arn   = data.terraform_remote_state.alb.outputs.api_target_group_arn
   environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "false" })
   secrets            = local.app_secrets
   log_group_name     = var.log_group_api
@@ -100,6 +111,7 @@ module "web" {
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.web_desired_count
+  target_group_arn   = data.terraform_remote_state.alb.outputs.web_target_group_arn
   log_group_name     = var.log_group_web
 
   cpu_architecture           = "ARM64"
