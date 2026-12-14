@@ -5,6 +5,7 @@ import { logoutUser } from "../../services/authService";
 import { useSession } from "../../services/features/utils/useSession.js";
 import ThemeToggle from "./ThemeToggle";
 import RoleBadge from "./RoleBadge";
+import SessionExpiryWatcher from "./SessionExpiryWatcher";
 
 export default function Header() {
   const { fullName, role } = useSession();
@@ -30,6 +31,7 @@ export default function Header() {
   const initial = fullName?.charAt(0)?.toUpperCase() || "U";
 
   return (
+    <>
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 backdrop-blur md:px-8">
       <div className="ml-12 md:ml-0">
         <p className="text-xs text-slate-500">Welcome back</p>
@@ -64,5 +66,7 @@ export default function Header() {
         </button>
       </div>
     </header>
+    <SessionExpiryWatcher />
+    </>
   );
 }

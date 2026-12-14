@@ -53,3 +53,30 @@ export const getMyFlags = async () => {
   (data?.items || []).forEach((f) => { out[f.flagKey] = !!f.enabled; });
   return out;
 };
+
+// ---------- Assets admin (S-06) ----------
+export const getAssets = async () => toList(await request(ENDPOINTS.assets));
+export const createAsset = (data) => post(ENDPOINTS.assets, data);
+export const assignAsset = (id, data) => post(ENDPOINTS.assetAssign(id), data);
+export const returnAsset = (id, data) => post(ENDPOINTS.assetReturn(id), data);
+
+// ---------- Geofence & Wi-Fi (S-02) ----------
+export const getGeofence = () => request(ENDPOINTS.geofence);
+export const saveGeofence = (data) => request(ENDPOINTS.geofence, { method: "PUT", body: JSON.stringify(data) });
+
+// ---------- Overtime + Missed-punch regularization (S-04) ----------
+export const getPendingOvertime = async () => toList(await request(ENDPOINTS.overtimePending));
+export const getPendingRegularizations = async () => toList(await request(ENDPOINTS.regularizationsPending));
+export const getRegularizationsByStatus = async (status) =>
+  toList(await request(`${ENDPOINTS.regularizations}?status=${status}`));
+export const approveOvertime = (id, comment = "") => post(ENDPOINTS.overtimeApprove(id), { comment });
+export const rejectOvertime = (id, comment) => post(ENDPOINTS.overtimeReject(id), { comment });
+export const approveRegularization = (id, comment = "") => post(ENDPOINTS.regularizationApprove(id), { comment });
+export const rejectRegularization = (id, comment) => post(ENDPOINTS.regularizationReject(id), { comment });
+export const hrRegularize = (id) => post(ENDPOINTS.regularizationHr(id), {});
+export const bulkOvertime = (ids, action, comment = "") => post(ENDPOINTS.overtimeBulk, { ids, action, comment });
+export const bulkRegularization = (ids, action, comment = "") =>
+  post(ENDPOINTS.regularizationBulk, { ids, action, comment });
+
+// ---------- Login token refresh (S-01) ----------
+export const refreshLoginToken = () => request(ENDPOINTS.authRefresh, { method: "POST" });

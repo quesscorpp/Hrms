@@ -1,5 +1,6 @@
 package com.hrms.backend.controller;
 
+import com.hrms.backend.dto.CheckInRequest;
 import com.hrms.backend.dto.DailyAttendanceResponse;
 import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.AttendanceBreak;
@@ -13,8 +14,9 @@ import com.hrms.backend.service.AttendanceCalculationService;
 import com.hrms.backend.service.GeofenceValidationService;
 import com.hrms.backend.service.OvertimeService;
 
+import jakarta.validation.Valid;
+
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -75,7 +77,6 @@ public class AttendanceController {
         this.overtimeService = overtimeService;
     }
 
-    // Legacy constructor retained for unit tests
     public AttendanceController(
             AttendanceRepository attendanceRepository,
             EmployeeRepository employeeRepository,
@@ -192,14 +193,10 @@ public class AttendanceController {
         return ResponseEntity.ok(body);
     }
 
-    @Operation(summary = "Employee Multi-Factor Check-In (N-02: GPS Geofence, Wi-Fi SSID/BSSID, Device Binding, Liveness)")
+    @Operation(summary = "Employee Multi-Factor Check-In (V-02 + N-02: GPS Geofence, Wi-Fi SSID/BSSID, Device Binding, Liveness)")
     @PostMapping("/check-in")
-    public ResponseEntity<?> checkIn(@RequestBody Map<String, Object> payload, Authentication auth) {
-        Long employeeId = resolveEmployeeId(payload, auth);
-        if (employeeId == null) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("message", "employeeId is required", "errors", Map.of()));
-        }
+    public ResponseEntity<?> checkIn(@Valid @RequestBody CheckInRequest payload) {
+        Long employeeId = payload.getEmployeeId();
 
         Employee emp = employeeRepository.findById(employeeId).orElse(null);
         if (emp == null) {
@@ -214,29 +211,26 @@ public class AttendanceController {
                     .body(Map.of("message", "Already checked in today", "errors", Map.of()));
         }
 
-        // Parse N-02 Multi-Factor fields (supports both wifiSsid/ssid and wifiBssid/bssid)
-        Double latitude = toDouble(payload.get("latitude"));
-        Double longitude = toDouble(payload.get("longitude"));
-        String wifiSsid = firstString(payload, "wifiSsid", "ssid");
-        String wifiBssid = firstString(payload, "wifiBssid", "bssid");
-        String deviceId = firstString(payload, "deviceId");
-        String livenessSelfieUrl = firstString(payload, "livenessSelfieUrl", "selfieUrl");
-        String otp = firstString(payload, "otp");
-        boolean livenessVerified = Boolean.TRUE.equals(toBoolean(payload.get("livenessVerified")))
-                || (livenessSelfieUrl != null && !livenessSelfieUrl.isBlank())
-                || (otp != null && !otp.isBlank());
+        boolean livenessVerified = Boolean.TRUE.equals(payload.getLivenessVerified())
+                || (payload.getLivenessSelfieUrl() != null && !payload.getLivenessSelfieUrl().isBlank())
+                || (payload.getOtp() != null && !payload.getOtp().isBlank());
 
         Long orgId = emp.getOrganization() != null ? emp.getOrganization().getId() : null;
         if (geofenceValidationService != null) {
             geofenceValidationService.validateCheckInFactors(
-                    orgId, latitude, longitude, wifiSsid, wifiBssid,
-                    deviceId, emp.getRegisteredDeviceId(), livenessVerified);
+                    orgId,
+                    payload.getLatitude(),
+                    payload.getLongitude(),
+                    payload.getWifiSsid(),
+                    payload.getWifiBssid(),
+                    payload.getDeviceId(),
+                    emp.getRegisteredDeviceId(),
+                    livenessVerified);
         }
 
-        // Bind Device ID on first check-in if employee has none bound yet
-        if (deviceId != null && !deviceId.isBlank()
+        if (payload.getDeviceId() != null && !payload.getDeviceId().isBlank()
                 && (emp.getRegisteredDeviceId() == null || emp.getRegisteredDeviceId().isBlank())) {
-            emp.setRegisteredDeviceId(deviceId.trim());
+            emp.setRegisteredDeviceId(payload.getDeviceId().trim());
             employeeRepository.save(emp);
         }
 
@@ -246,12 +240,12 @@ public class AttendanceController {
         attendance.setShift(emp.getShift());
         attendance.setAttendanceDate(today);
         attendance.setCheckInTime(now);
-        attendance.setLatitude(latitude);
-        attendance.setLongitude(longitude);
-        attendance.setWifiSsid(wifiSsid);
-        attendance.setWifiBssid(wifiBssid);
-        attendance.setDeviceId(deviceId);
-        attendance.setLivenessSelfieUrl(livenessSelfieUrl);
+        attendance.setLatitude(payload.getLatitude());
+        attendance.setLongitude(payload.getLongitude());
+        attendance.setWifiSsid(payload.getWifiSsid());
+        attendance.setWifiBssid(payload.getWifiBssid());
+        attendance.setDeviceId(payload.getDeviceId());
+        attendance.setLivenessSelfieUrl(payload.getLivenessSelfieUrl());
         attendance.setLivenessVerified(livenessVerified);
 
         calculationService.calculateAttendanceMetrics(attendance, emp.getShift());
@@ -311,7 +305,7 @@ public class AttendanceController {
 
         AttendanceBreak savedBreak = attendanceBreakRepository != null ? attendanceBreakRepository.save(breakRow) : breakRow;
 
-        attendance.setBreakStart(now);
+        attendance.setBreakStart(now.toLocalTime());
         attendance.setBreakEnd(null);
         attendanceRepository.save(attendance);
 
@@ -354,7 +348,7 @@ public class AttendanceController {
         }
 
         int newTotalBreak = (attendance.getTotalBreakMinutes() != null ? attendance.getTotalBreakMinutes() : 0) + durationMinutes;
-        attendance.setBreakEnd(now);
+        attendance.setBreakEnd(now.toLocalTime());
         attendance.setTotalBreakMinutes(newTotalBreak);
         attendance.setAutoBreakDeducted(false);
         attendanceRepository.save(attendance);
@@ -391,7 +385,6 @@ public class AttendanceController {
                     .body(Map.of("message", "Already clocked out today", "errors", Map.of()));
         }
 
-        // Auto-close any open break on checkout
         if (attendanceBreakRepository != null && attendance.getId() != null) {
             attendanceBreakRepository.findFirstByAttendanceIdAndBreakEndIsNullOrderByBreakStartDesc(attendance.getId())
                     .ifPresent(openBreak -> {
@@ -402,17 +395,15 @@ public class AttendanceController {
                         attendanceBreakRepository.save(openBreak);
                         int total = (attendance.getTotalBreakMinutes() != null ? attendance.getTotalBreakMinutes() : 0) + mins;
                         attendance.setTotalBreakMinutes(total);
-                        attendance.setBreakEnd(nowDt);
+                        attendance.setBreakEnd(nowDt.toLocalTime());
                     });
         }
 
         LocalTime now = LocalTime.now().withNano(0);
         attendance.setCheckOutTime(now);
 
-        // N-03: Hard 12-hour cap & 60-min auto-deduction for unlogged breaks
         calculationService.calculateStrictCheckoutMetrics(attendance, attendance.getShift());
 
-        // N-04: Log unapproved extra hours beyond standard 8h (480 mins) as Compensatory Off
         long netMins = attendance.getWorkingMinutes() != null ? attendance.getWorkingMinutes() : 0L;
         if (netMins > 480L && overtimeService != null) {
             BigDecimal extraHours = BigDecimal.valueOf(netMins - 480L)
@@ -436,9 +427,6 @@ public class AttendanceController {
         return ResponseEntity.ok(resp);
     }
 
-    /**
-     * N-05 AC: HR cannot edit attendance directly — must process a manager-approved regularization request.
-     */
     @Operation(summary = "Direct attendance edits are forbidden (N-05)")
     @RequestMapping(value = "/{id}", method = {RequestMethod.PUT, RequestMethod.PATCH})
     @PreAuthorize("isAuthenticated()")
@@ -507,29 +495,6 @@ public class AttendanceController {
             return employeeRepository.findFirstByEmailIgnoreCase(auth.getName())
                     .map(Employee::getId)
                     .orElse(null);
-        }
-        return null;
-    }
-
-    private Double toDouble(Object value) {
-        if (value == null) return null;
-        if (value instanceof Number n) return n.doubleValue();
-        try { return Double.parseDouble(value.toString().trim()); } catch (NumberFormatException ex) { return null; }
-    }
-
-    private Boolean toBoolean(Object value) {
-        if (value == null) return null;
-        if (value instanceof Boolean b) return b;
-        return Boolean.parseBoolean(value.toString().trim());
-    }
-
-    private String firstString(Map<String, Object> payload, String... keys) {
-        if (payload == null) return null;
-        for (String key : keys) {
-            Object val = payload.get(key);
-            if (val != null && !val.toString().isBlank()) {
-                return val.toString().trim();
-            }
         }
         return null;
     }

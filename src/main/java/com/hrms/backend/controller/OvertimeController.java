@@ -1,6 +1,6 @@
 package com.hrms.backend.controller;
 
-import com.hrms.backend.entity.OvertimeRequest;
+import com.hrms.backend.entity.OtRequest;
 import com.hrms.backend.service.OvertimeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,7 +29,7 @@ public class OvertimeController {
     @Operation(summary = "Submit a pre-approved overtime request (future/current dates only)")
     @PostMapping({"", "/requests"})
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<OvertimeRequest> submit(@RequestBody OvertimeRequest request, Authentication auth) {
+    public ResponseEntity<OtRequest> submit(@RequestBody OtRequest request, Authentication auth) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(overtimeService.submitRequest(request, auth));
     }
@@ -37,24 +37,24 @@ public class OvertimeController {
     @Operation(summary = "List overtime requests with optional status or employeeId filter")
     @GetMapping({"", "/requests"})
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<List<OvertimeRequest>> list(@RequestParam(required = false) String status,
-                                                      @RequestParam(required = false) Long employeeId) {
+    public ResponseEntity<List<OtRequest>> list(@RequestParam(required = false) String status,
+                                                @RequestParam(required = false) Long employeeId) {
         return ResponseEntity.ok(overtimeService.listRequests(status, employeeId));
     }
 
     @Operation(summary = "Get pending overtime approvals for logged-in manager (never own requests)")
     @GetMapping({"/pending-approvals", "/requests/pending-approvals"})
     @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<List<OvertimeRequest>> pendingApprovals(Authentication auth) {
+    public ResponseEntity<List<OtRequest>> pendingApprovals(Authentication auth) {
         return ResponseEntity.ok(overtimeService.getPendingApprovalsForManager(auth));
     }
 
     @Operation(summary = "Approve an overtime request (optional comment; 403 on self-approval)")
     @PostMapping({"/{id}/approve", "/requests/{id}/approve"})
     @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<OvertimeRequest> approve(@PathVariable Long id,
-                                                   @RequestBody(required = false) Map<String, Object> payload,
-                                                   Authentication auth) {
+    public ResponseEntity<OtRequest> approve(@PathVariable Long id,
+                                             @RequestBody(required = false) Map<String, Object> payload,
+                                             Authentication auth) {
         BigDecimal approvedHours = (payload != null && payload.get("approvedHours") != null)
                 ? new BigDecimal(payload.get("approvedHours").toString()) : null;
         String comment = (payload != null && payload.get("comment") != null)
@@ -65,9 +65,9 @@ public class OvertimeController {
     @Operation(summary = "Reject an overtime request (mandatory comment; 403 on self-rejection)")
     @PostMapping({"/{id}/reject", "/requests/{id}/reject"})
     @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<OvertimeRequest> reject(@PathVariable Long id,
-                                                  @RequestBody(required = false) Map<String, Object> payload,
-                                                  Authentication auth) {
+    public ResponseEntity<OtRequest> reject(@PathVariable Long id,
+                                            @RequestBody(required = false) Map<String, Object> payload,
+                                            Authentication auth) {
         String comment = null;
         if (payload != null) {
             if (payload.get("comment") != null) comment = payload.get("comment").toString();
@@ -79,8 +79,8 @@ public class OvertimeController {
     @Operation(summary = "Bulk approve or reject overtime requests")
     @PostMapping({"/bulk-action", "/requests/bulk-action"})
     @PreAuthorize("hasAnyRole('MANAGER', 'HR_ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<List<OvertimeRequest>> bulkAction(@RequestBody Map<String, Object> payload,
-                                                            Authentication auth) {
+    public ResponseEntity<List<OtRequest>> bulkAction(@RequestBody Map<String, Object> payload,
+                                                      Authentication auth) {
         @SuppressWarnings("unchecked")
         List<Number> rawIds = (List<Number>) payload.get("ids");
         List<Long> ids = rawIds == null ? List.of() : rawIds.stream().map(Number::longValue).toList();

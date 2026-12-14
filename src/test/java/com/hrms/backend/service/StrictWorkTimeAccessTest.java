@@ -3,13 +3,13 @@ package com.hrms.backend.service;
 import com.hrms.backend.dto.GeofenceConfigDto;
 import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.OfficeGeofenceConfig;
-import com.hrms.backend.entity.OvertimeRequest;
+import com.hrms.backend.entity.OtRequest;
 import com.hrms.backend.entity.Shift;
 import com.hrms.backend.exception.StrictWorkTimeException;
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.OfficeGeofenceConfigRepository;
-import com.hrms.backend.repository.OvertimeRequestRepository;
+import com.hrms.backend.repository.OtRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,7 +31,7 @@ class StrictWorkTimeAccessTest {
 
     @Mock private OfficeGeofenceConfigRepository geofenceRepo;
     @Mock private AuditLogRepository auditLogRepo;
-    @Mock private OvertimeRequestRepository otRepo;
+    @Mock private OtRequestRepository otRepo;
     @Mock private EmployeeRepository employeeRepo;
 
     private GeofenceValidationService geofenceService;
@@ -60,17 +60,14 @@ class StrictWorkTimeAccessTest {
 
         when(geofenceRepo.findByOrganizationId(1L)).thenReturn(Optional.of(cfg));
 
-        // Outside 50m (~200m away)
         StrictWorkTimeException geoEx = assertThrows(StrictWorkTimeException.class, () ->
                 geofenceService.validateCheckInFactors(1L, 17.442000, 78.348915, "Office-WiFi-5G", null, "dev-1", "dev-1", true));
         assertEquals("GEOFENCE_OUT_OF_RANGE", geoEx.getErrorCode());
 
-        // Inside 50m, wrong Wi-Fi
         StrictWorkTimeException wifiEx = assertThrows(StrictWorkTimeException.class, () ->
                 geofenceService.validateCheckInFactors(1L, 17.440100, 78.348920, "Home-WiFi", null, "dev-1", "dev-1", true));
         assertEquals("WIFI_MISMATCH", wifiEx.getErrorCode());
 
-        // Invalid BSSID format on save
         GeofenceConfigDto badDto = new GeofenceConfigDto();
         badDto.setLatitude(17.44);
         badDto.setLongitude(78.34);
@@ -89,15 +86,13 @@ class StrictWorkTimeAccessTest {
         shift.setGracePeriodMinutes(15);
         shift.setBreakDurationMinutes(0);
 
-        // > 12h rejected
         Attendance overCap = new Attendance();
         overCap.setCheckInTime(LocalTime.of(8, 0));
-        overCap.setCheckOutTime(LocalTime.of(20, 30)); // 12h 30m
+        overCap.setCheckOutTime(LocalTime.of(20, 30));
         StrictWorkTimeException capEx = assertThrows(StrictWorkTimeException.class, () ->
                 calculationService.calculateStrictCheckoutMetrics(overCap, shift));
         assertEquals("MAX_DAILY_HOURS_EXCEEDED", capEx.getErrorCode());
 
-        // 9h shift with 0 logged break -> auto-deducts 60 mins -> 480 net mins
         Attendance unloggedBreak = new Attendance();
         unloggedBreak.setCheckInTime(LocalTime.of(9, 0));
         unloggedBreak.setCheckOutTime(LocalTime.of(18, 0));
@@ -111,16 +106,16 @@ class StrictWorkTimeAccessTest {
     @Test
     void overtimeUnapprovedHoursBecomeCompOffOnly() {
         LocalDate d = LocalDate.now();
-        when(otRepo.findByEmployeeIdAndStatusIgnoreCaseAndOtDateBetween(eq(10L), eq("APPROVED"), eq(d), eq(d)))
+        when(otRepo.findByEmployee_IdAndStatusIgnoreCaseAndOtDateBetween(eq(10L), eq("APPROVED"), eq(d), eq(d)))
                 .thenReturn(List.of());
 
         OvertimeService.OvertimeSplit unapproved = overtimeService.resolvePaidVsCompOff(10L, d, d, new BigDecimal("2.50"));
         assertEquals(new BigDecimal("0.00"), unapproved.paidOvertimeHours());
         assertEquals(new BigDecimal("2.50"), unapproved.compOffHours());
 
-        OvertimeRequest approvedReq = new OvertimeRequest();
+        OtRequest approvedReq = new OtRequest();
         approvedReq.setApprovedHours(new BigDecimal("1.50"));
-        when(otRepo.findByEmployeeIdAndStatusIgnoreCaseAndOtDateBetween(eq(10L), eq("APPROVED"), eq(d), eq(d)))
+        when(otRepo.findByEmployee_IdAndStatusIgnoreCaseAndOtDateBetween(eq(10L), eq("APPROVED"), eq(d), eq(d)))
                 .thenReturn(List.of(approvedReq));
 
         OvertimeService.OvertimeSplit partial = overtimeService.resolvePaidVsCompOff(10L, d, d, new BigDecimal("2.50"));

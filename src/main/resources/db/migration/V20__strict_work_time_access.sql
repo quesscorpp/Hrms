@@ -1,6 +1,7 @@
 -- V20: Strict Work Time Access (N-02 Geofence/Wi-Fi, N-03 Breaks/12h Cap, N-04 OT, N-05 Regularization)
--- Expand-only & idempotent with V19 (Varma V-01).
+-- Expand-only & fully aligned with V19 (Varma V-01).
 
+-- 1. Organization Geofence & Wi-Fi Security Policy (N-02 / S-02)
 CREATE TABLE IF NOT EXISTS office_geofence_configs (
     id                      BIGSERIAL PRIMARY KEY,
     organization_id         BIGINT NOT NULL UNIQUE,
@@ -19,22 +20,18 @@ CREATE TABLE IF NOT EXISTS office_geofence_configs (
     updated_at              TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 2. Employee Bound Device ID (N-02)
 ALTER TABLE employees ADD COLUMN IF NOT EXISTS registered_device_id VARCHAR(255);
 
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS wifi_ssid VARCHAR(150);
+-- 3. Expand Attendance with net-new columns beyond V19 (V19 already adds latitude, longitude, wifi_ssid, device_id, break_start TIME, break_end TIME, is_regularized)
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS wifi_bssid VARCHAR(100);
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS device_id VARCHAR(255);
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS liveness_selfie_url TEXT;
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS liveness_verified BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS break_start TIMESTAMP;
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS break_end TIMESTAMP;
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS total_break_minutes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS auto_break_deducted BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE attendance ADD COLUMN IF NOT EXISTS is_regularized BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE attendance ADD COLUMN IF NOT EXISTS comp_off_hours NUMERIC(5, 2) NOT NULL DEFAULT 0.00;
 
+-- 4. Detailed Break Sessions Log (N-03 / T-03)
 CREATE TABLE IF NOT EXISTS attendance_breaks (
     id                  BIGSERIAL PRIMARY KEY,
     attendance_id       BIGINT NOT NULL,
@@ -48,24 +45,13 @@ CREATE TABLE IF NOT EXISTS attendance_breaks (
 CREATE INDEX IF NOT EXISTS idx_att_breaks_attendance ON attendance_breaks (attendance_id);
 CREATE INDEX IF NOT EXISTS idx_att_breaks_employee ON attendance_breaks (employee_id);
 
-CREATE TABLE IF NOT EXISTS ot_requests (
-    id                  BIGSERIAL PRIMARY KEY,
-    organization_id     BIGINT,
-    employee_id         BIGINT NOT NULL,
-    ot_date             DATE NOT NULL,
-    requested_hours     NUMERIC(5, 2) NOT NULL,
-    approved_hours      NUMERIC(5, 2),
-    reason              TEXT NOT NULL,
-    status              VARCHAR(30) NOT NULL DEFAULT 'PENDING',
-    reviewed_by         VARCHAR(150),
-    reviewed_at         TIMESTAMP,
-    review_comment      TEXT,
-    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_ot_requests_emp_date ON ot_requests (employee_id, ot_date);
+-- 5. Expand V19 ot_requests with org, approved_hours, and review_comment (N-04 / S-04 / T-04)
+ALTER TABLE ot_requests ADD COLUMN IF NOT EXISTS organization_id BIGINT;
+ALTER TABLE ot_requests ADD COLUMN IF NOT EXISTS approved_hours NUMERIC(5, 2);
+ALTER TABLE ot_requests ADD COLUMN IF NOT EXISTS review_comment TEXT;
 CREATE INDEX IF NOT EXISTS idx_ot_requests_org_status ON ot_requests (organization_id, status);
 
+-- 6. Missed Punch / Time Regularization Requests (N-05 / S-04 / T-04)
 CREATE TABLE IF NOT EXISTS time_regularization_requests (
     id                      BIGSERIAL PRIMARY KEY,
     organization_id         BIGINT,

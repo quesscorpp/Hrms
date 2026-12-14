@@ -14,9 +14,11 @@ public class AttendanceCalculationService {
 
     public static final int GRACE_PERIOD_MINUTES = 15;
     public static final int HALF_DAY_THRESHOLD_MINUTES = 240; // 4 Hours
-    public static final long MAX_DAILY_CAP_MINUTES = 720L;    // 12 Hours hard cap (N-03)
-    public static final int STANDARD_AUTO_BREAK_MINUTES = 60; // Auto-deducted if unclocked (N-03)
-    public static final long AUTO_BREAK_MIN_SHIFT_MINUTES = 360L; // Applies to shifts >= 6 hours
+    public static final long MAX_WORKING_MINUTES_CAP = 720L;  // 12 Hours (V-05 / N-03)
+    public static final long MAX_DAILY_CAP_MINUTES = 720L;
+    public static final int STANDARD_AUTO_BREAK_MINUTES = 60;
+    public static final long AUTO_BREAK_MIN_SHIFT_MINUTES = 360L;
+    public static final double EARTH_RADIUS_METERS = 6_371_000.0;
 
     public void calculateAttendanceMetrics(Attendance attendance, Shift shift) {
         if (shift == null) {
@@ -67,8 +69,13 @@ public class AttendanceCalculationService {
         int breakMinutes = (attendance.getTotalBreakMinutes() != null && attendance.getTotalBreakMinutes() > 0)
                 ? attendance.getTotalBreakMinutes()
                 : (shift.getBreakDurationMinutes() != null ? shift.getBreakDurationMinutes() : 0);
-
         long netWorkingMinutes = Math.max(0, totalMinutes - breakMinutes);
+
+        if (netWorkingMinutes > MAX_WORKING_MINUTES_CAP) {
+            throw new IllegalArgumentException(
+                    "Working duration (" + netWorkingMinutes + " mins) exceeds the 12-hour (720 minutes) cap");
+        }
+
         attendance.setWorkingMinutes(netWorkingMinutes);
 
         if (netWorkingMinutes < HALF_DAY_THRESHOLD_MINUTES) {
@@ -80,11 +87,6 @@ public class AttendanceCalculationService {
         }
     }
 
-    /**
-     * N-03 Strict Check-Out & Regularization rules:
-     * 1) Hard 12-hour daily cap: rejects check-out > 720 minutes.
-     * 2) Unlogged breaks on >= 6h shifts auto-deduct standard 60 minutes.
-     */
     public void calculateStrictCheckoutMetrics(Attendance attendance, Shift shift) {
         LocalTime checkIn = attendance.getCheckInTime();
         LocalTime checkOut = attendance.getCheckOutTime();
@@ -136,5 +138,27 @@ public class AttendanceCalculationService {
             totalMinutes += 24 * 60;
         }
         return totalMinutes;
+    }
+
+    public double calculateGeofenceDistanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double radLat1 = Math.toRadians(lat1);
+        double radLat2 = Math.toRadians(lat2);
+
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(radLat1) * Math.cos(radLat2)
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_METERS * c;
+    }
+
+    public boolean isWithinGeofence(Double empLat, Double empLon,
+                                    double officeLat, double officeLon,
+                                    double allowedRadiusMeters) {
+        if (empLat == null || empLon == null || allowedRadiusMeters <= 0.0) {
+            return false;
+        }
+        return calculateGeofenceDistanceMeters(empLat, empLon, officeLat, officeLon) <= allowedRadiusMeters;
     }
 }

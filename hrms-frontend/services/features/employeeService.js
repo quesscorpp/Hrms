@@ -4,6 +4,11 @@ import api from "./api";
 // GET http://localhost:8080/api/v1/employees
 export const getEmployees = () => api.get(ENDPOINTS.employees);
 
+// S-03 GET /api/v1/employees?page=0&size=20&search=&departmentId=&status=
+// -> { content, page, size, totalElements, totalPages }  (an old backend answers a plain array)
+export const getEmployeesPage = ({ page = 0, size = 20, search = "", departmentId = "", status = "" } = {}) =>
+  api.get(ENDPOINTS.employees, { params: { page, size, search, departmentId, status } });
+
 // GET http://localhost:8080/api/v1/employees/{id}
 export const getEmployeeById = (id) => api.get(`/employees/${id}`);
 
