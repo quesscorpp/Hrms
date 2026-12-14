@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +29,7 @@ public class PayrollController {
     private final PayrollRepository payrollRepository;
     private final PayrollBatchRepository payrollBatchRepository;
     private final PayrollBatchService payrollBatchService;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditTrailService auditTrailService;
     private final PayrollProcessingService payrollService;
     private final PayrollAuditService payrollAuditService;
     private final PayrollAuditLogRepository payrollAuditLogRepository;
@@ -42,7 +43,7 @@ public class PayrollController {
                              PayrollRepository payrollRepository,
                              PayrollBatchRepository payrollBatchRepository,
                              PayrollBatchService payrollBatchService,
-                             AuditLogRepository auditLogRepository,
+                             AuditTrailService auditTrailService,
                              PayrollProcessingService payrollService,
                              PayrollAuditService payrollAuditService,
                              PayrollAuditLogRepository payrollAuditLogRepository,
@@ -55,7 +56,7 @@ public class PayrollController {
         this.payrollRepository = payrollRepository;
         this.payrollBatchRepository = payrollBatchRepository;
         this.payrollBatchService = payrollBatchService;
-        this.auditLogRepository = auditLogRepository;
+        this.auditTrailService = auditTrailService;
         this.payrollService = payrollService;
         this.payrollAuditService = payrollAuditService;
         this.payrollAuditLogRepository = payrollAuditLogRepository;
@@ -63,6 +64,35 @@ public class PayrollController {
         this.dynamicFormulaEngine = dynamicFormulaEngine;
         this.arrearsCalculationService = arrearsCalculationService;
         this.salaryRevisionRepository = salaryRevisionRepository;
+    }
+
+    private Map<String, Object> snapshotStructure(SalaryStructure s) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", s.getId());
+        map.put("designation", s.getDesignation());
+        map.put("components", s.getComponents() != null ? new LinkedHashMap<>(s.getComponents()) : Map.of());
+        map.put("totalEarnings", s.getTotalEarnings());
+        return map;
+    }
+
+    private Map<String, Object> snapshotComponent(SalaryComponent c) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", c.getId());
+        map.put("name", c.getName());
+        map.put("type", c.getType());
+        map.put("calculationType", c.getCalculationType());
+        map.put("defaultValue", c.getDefaultValue());
+        return map;
+    }
+
+    private Map<String, Object> snapshotRevision(SalaryRevision r) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", r.getId());
+        map.put("employeeId", r.getEmployeeId());
+        map.put("effectiveDate", r.getEffectiveDate() != null ? r.getEffectiveDate().toString() : null);
+        map.put("oldMonthlyGross", r.getOldMonthlyGross());
+        map.put("newMonthlyGross", r.getNewMonthlyGross());
+        return map;
     }
 
     @PostMapping("/components")
@@ -75,7 +105,18 @@ public class PayrollController {
                     .body(Map.of("message", "Salary component already exists"));
         }
         component.setName(component.getName().trim());
-        return ResponseEntity.status(HttpStatus.CREATED).body(componentRepository.save(component));
+        SalaryComponent saved = componentRepository.save(component);
+
+        auditTrailService.recordMutation(
+                "SALARY_COMPONENT_CREATED",
+                "SalaryComponent",
+                saved.getId(),
+                null,
+                snapshotComponent(saved),
+                "Created salary component '" + saved.getName() + "'"
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @GetMapping("/components")
@@ -97,15 +138,39 @@ public class PayrollController {
         Optional<SalaryStructure> existingOpt = structureRepository.findByDesignationIgnoreCase(trimmedDesignation);
         if (existingOpt.isPresent()) {
             SalaryStructure existing = existingOpt.get();
+            Map<String, Object> oldSnapshot = snapshotStructure(existing);
+
             existing.setDesignation(trimmedDesignation);
             existing.setComponents(new LinkedHashMap<>(structure.getComponents()));
             existing.setTotalEarnings(calculatedSum);
-            return ResponseEntity.ok(structureRepository.save(existing));
+            SalaryStructure updated = structureRepository.save(existing);
+
+            auditTrailService.recordMutation(
+                    "SALARY_STRUCTURE_UPDATED",
+                    "SalaryStructure",
+                    updated.getId(),
+                    oldSnapshot,
+                    snapshotStructure(updated),
+                    "Updated salary structure for designation '" + trimmedDesignation + "'"
+            );
+
+            return ResponseEntity.ok(updated);
         }
 
         structure.setDesignation(trimmedDesignation);
         structure.setTotalEarnings(calculatedSum);
-        return ResponseEntity.status(HttpStatus.CREATED).body(structureRepository.save(structure));
+        SalaryStructure saved = structureRepository.save(structure);
+
+        auditTrailService.recordMutation(
+                "SALARY_STRUCTURE_CREATED",
+                "SalaryStructure",
+                saved.getId(),
+                null,
+                snapshotStructure(saved),
+                "Created salary structure for designation '" + trimmedDesignation + "'"
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @GetMapping("/structure")
@@ -142,10 +207,23 @@ public class PayrollController {
                     .body(Map.of("message", "Another salary structure already exists for designation: " + trimmedDesignation));
         }
 
+        Map<String, Object> oldSnapshot = snapshotStructure(existing);
+
         existing.setDesignation(trimmedDesignation);
         existing.setComponents(new LinkedHashMap<>(structure.getComponents()));
         existing.setTotalEarnings(calculateComponentsSum(structure.getComponents()));
-        return ResponseEntity.ok(structureRepository.save(existing));
+        SalaryStructure updated = structureRepository.save(existing);
+
+        auditTrailService.recordMutation(
+                "SALARY_STRUCTURE_UPDATED",
+                "SalaryStructure",
+                updated.getId(),
+                oldSnapshot,
+                snapshotStructure(updated),
+                "Updated salary structure #" + updated.getId() + " (" + trimmedDesignation + ")"
+        );
+
+        return ResponseEntity.ok(updated);
     }
 
     @PostMapping("/process/{month}")
@@ -204,27 +282,35 @@ public class PayrollController {
                 ? adjustments.get("reason").toString().trim()
                 : "Manual payroll adjustment";
 
+        Map<String, Object> prevSnapshot = Map.of(
+                "grossSalary", BigDecimal.valueOf(oldGross).setScale(2, RoundingMode.HALF_UP),
+                "totalDeductions", BigDecimal.valueOf(oldDeductions).setScale(2, RoundingMode.HALF_UP),
+                "netSalary", BigDecimal.valueOf(oldNet).setScale(2, RoundingMode.HALF_UP)
+        );
+
         payroll.setGrossSalary(newGross);
         payroll.setTotalDeductions(newDeductions);
         payroll.setNetSalary(newNet);
         Payroll updated = payrollRepository.save(payroll);
 
+        Map<String, Object> newSnapshot = Map.of(
+                "grossSalary", BigDecimal.valueOf(newGross).setScale(2, RoundingMode.HALF_UP),
+                "totalDeductions", BigDecimal.valueOf(newDeductions).setScale(2, RoundingMode.HALF_UP),
+                "netSalary", BigDecimal.valueOf(newNet).setScale(2, RoundingMode.HALF_UP)
+        );
+
         String actor = (auth != null && auth.getName() != null && !auth.getName().isBlank())
                 ? auth.getName()
                 : "FINANCE_ADMIN";
 
-        String prevSnapshot = String.format("gross=%.2f, deductions=%.2f, net=%.2f", oldGross, oldDeductions, oldNet);
-        String newSnapshot = String.format("gross=%.2f, deductions=%.2f, net=%.2f", newGross, newDeductions, newNet);
-
-        auditLogRepository.save(new AuditLog(
+        auditTrailService.recordMutation(
                 "PAYROLL_MANUAL_ADJUSTMENT",
                 "Payroll",
                 payroll.getId(),
-                actor,
-                reason + " (" + prevSnapshot + " -> " + newSnapshot + ")",
                 prevSnapshot,
-                newSnapshot
-        ));
+                newSnapshot,
+                reason
+        );
 
         payrollAuditService.logChange(payroll.getId(), null, payroll.getEmployeeId(),
                 payroll.getPayrollMonth(), "grossSalary", oldGross, newGross, actor, reason);
@@ -299,7 +385,18 @@ public class PayrollController {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "employeeId, effectiveDate, oldMonthlyGross, and newMonthlyGross are required"));
         }
-        return ResponseEntity.status(HttpStatus.CREATED).body(salaryRevisionRepository.save(revision));
+        SalaryRevision saved = salaryRevisionRepository.save(revision);
+
+        auditTrailService.recordMutation(
+                "SALARY_REVISION_CREATED",
+                "SalaryRevision",
+                saved.getId(),
+                Map.of("employeeId", saved.getEmployeeId(), "oldMonthlyGross", saved.getOldMonthlyGross()),
+                snapshotRevision(saved),
+                "Created salary revision for employeeId=" + saved.getEmployeeId() + " effective " + saved.getEffectiveDate()
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @GetMapping("/revisions/{employeeId}")

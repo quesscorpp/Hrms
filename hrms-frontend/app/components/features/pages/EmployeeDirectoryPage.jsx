@@ -258,34 +258,34 @@ export default function EmployeeDirectoryPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={r.status} />
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <Link href={`/employees/${r.id}`}
-                      className="mr-2 rounded-lg bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/15"
-                    >
-                      View
-                    </Link>
-                    <Link href={`/employees/${r.id}/edit`}
-                      className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10"
-                    >
-                      Edit
-                    </Link>
-                    <Link href={`/employees/${r.id}/documents`}
-  className="ml-2 rounded-lg bg-green-500/10 px-3 py-1.5 text-xs font-medium text-green-300 hover:bg-green-500/20"
->
-  Docs
-</Link>
-                    {canAdd && String(r.status).toUpperCase() === "ACTIVE" && (
-                      <button type="button" onClick={() => handleDeactivate(r)}
-                        className="ml-2 rounded-lg bg-yellow-500/10 px-3 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/20">
-                        Deactivate
-                      </button>
-                    )}
-                    {canDelete && (
-                      <button type="button" onClick={() => handleDelete(r)}
-                        className="ml-2 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
-                        Delete
-                      </button>
-                    )}
+                  <td className="px-4 py-3">
+                    {/* all buttons stay on ONE line, same size */}
+                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                      <Link href={`/employees/${r.id}`}
+                        className="rounded-lg bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/15">
+                        View
+                      </Link>
+                      <Link href={`/employees/${r.id}/edit`}
+                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10">
+                        Edit
+                      </Link>
+                      <Link href={`/employees/${r.id}/documents`}
+                        className="rounded-lg bg-green-500/10 px-2.5 py-1.5 text-xs font-medium text-green-300 hover:bg-green-500/20">
+                        Docs
+                      </Link>
+                      {canAdd && String(r.status).toUpperCase() === "ACTIVE" && (
+                        <button type="button" onClick={() => handleDeactivate(r)}
+                          className="rounded-lg bg-yellow-500/10 px-2.5 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/20">
+                          Deactivate
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button type="button" onClick={() => handleDelete(r)}
+                          className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

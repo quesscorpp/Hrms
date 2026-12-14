@@ -23,6 +23,7 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
   const [employeeId, setEmployeeId] = useState(
     suppliedEmployeeId ? String(suppliedEmployeeId) : ""
   );
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [today, setToday] = useState(null);
   const [now, setNow] = useState(() => new Date());
   const [loading, setLoading] = useState(false);
@@ -42,6 +43,8 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
       }
       try {
         const user = JSON.parse(localStorage.getItem("user") || "{}");
+        const roleName = user.role && typeof user.role === "object" ? user.role.name : user.role;
+        setIsSuperAdmin(roleName === "SUPER_ADMIN");
         const id = user.employeeId ?? user.employee?.id ?? "";
         if (id !== "") setEmployeeId(String(id));
         // no stored-id fallback: an old id left in the browser caused "Employee not found"
@@ -110,6 +113,17 @@ useEffect(() => {
   const checkedIn = Boolean(today?.checkedIn || today?.checkInTime || today?.checkIn);
   const checkedOut = Boolean(today?.checkedOut || today?.checkOutTime || today?.checkOut);
   const completed = checkedIn && checkedOut;
+
+  // The backend sends workingMinutes only after Check Out (it is 0 before). While the employee is
+  // still checked in, count the minutes from the check-in time to now, so the card keeps moving.
+  const liveMinutes = (() => {
+    if (checkedOut) return Number(today?.workingMinutes ?? 0);
+    const match = String(today?.checkInTime || today?.checkIn || "").match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!checkedIn || !match) return Number(today?.workingMinutes ?? 0);
+    const start = new Date(now);
+    start.setHours(Number(match[1]), Number(match[2]), Number(match[3] || 0), 0);
+    return Math.max(0, Math.floor((now.getTime() - start.getTime()) / 60000));
+  })();
   // T-38 button rules:
   //   Check In  : only before the first check-in of the day
   //   Check Out : only after check-in and before check-out
@@ -173,7 +187,12 @@ useEffect(() => {
         <Alert type={notice.type || "info"} message={notice.message} />
       </div>
 
-      {!employeeId ? (
+      {!employeeId && isSuperAdmin ? (
+        // Super Admin is an account only (no employee record), so there is no attendance to show
+        <p className="mt-4 text-sm text-slate-400">
+          Super Admin accounts do not clock in. Attendance is for employees.
+        </p>
+      ) : !employeeId ? (
         // The id always comes from the login. Nobody types it, so nobody can clock in as another person.
         <p className="mt-4 rounded-xl bg-yellow-500/10 p-4 text-sm text-yellow-300">
           Your login is not linked to an employee record, so you cannot check in yet. Ask HR to create your employee
@@ -196,8 +215,11 @@ useEffect(() => {
               <div className="mt-2"><StatusBadge status={today?.status || (completed ? "COMPLETED" : checkedIn ? "PRESENT" : "PENDING")} /></div>
             </div>
           </div>
-          {today?.workingMinutes !== undefined && today?.workingMinutes !== null && (
-            <p className="mt-3 text-sm text-slate-400">Working time today: <span className="font-semibold text-slate-200">{formatMinutes(today.workingMinutes)}</span></p>
+          {checkedIn && (
+            <p className="mt-3 text-sm text-slate-400">
+              Working time today: <span className="font-semibold text-slate-200">{formatMinutes(liveMinutes)}</span>
+              {!checkedOut && <span className="ml-2 text-xs text-slate-500">(counting until you check out)</span>}
+            </p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <Button onClick={() => handleAttendance("in")} loading={pending === "in"} disabled={!canCheckIn}

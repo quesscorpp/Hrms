@@ -6,6 +6,7 @@ import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.LeaveBalanceRepository;
 import com.hrms.backend.repository.LeavePolicyRepository;
 import com.hrms.backend.repository.UserRepository;
+import com.hrms.backend.service.AuditTrailService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,15 +29,18 @@ public class LeavePolicyController {
     private final LeaveBalanceRepository balanceRepository;
     private final EmployeeRepository employeeRepository;
     private final UserRepository userRepository;
+    private final AuditTrailService auditTrailService;
 
     public LeavePolicyController(LeavePolicyRepository policyRepository,
                                  LeaveBalanceRepository balanceRepository,
                                  EmployeeRepository employeeRepository,
-                                 UserRepository userRepository) {
+                                 UserRepository userRepository,
+                                 AuditTrailService auditTrailService) {
         this.policyRepository = policyRepository;
         this.balanceRepository = balanceRepository;
         this.employeeRepository = employeeRepository;
         this.userRepository = userRepository;
+        this.auditTrailService = auditTrailService;
     }
 
     private boolean isAdmin(Authentication auth) {
@@ -50,6 +55,19 @@ public class LeavePolicyController {
                 .map(u -> u.getRole() != null &&
                         ("SUPER_ADMIN".equals(u.getRole().getName()) || "HR_ADMIN".equals(u.getRole().getName())))
                 .orElse(false);
+    }
+
+    private Map<String, Object> snapshotPolicy(LeavePolicy policy) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", policy.getId());
+        map.put("leaveType", policy.getLeaveType());
+        map.put("code", policy.getCode());
+        map.put("annualQuota", policy.getAnnualQuota());
+        map.put("carryForwardAllowed", policy.getCarryForwardAllowed());
+        map.put("maxCarryForwardDays", policy.getMaxCarryForwardDays());
+        map.put("requiresAttachment", policy.getRequiresAttachment());
+        map.put("paid", policy.getPaid());
+        return map;
     }
 
     @PostMapping("/leave/policies")
@@ -83,7 +101,18 @@ public class LeavePolicyController {
         if (policy.getRequiresAttachment() == null) policy.setRequiresAttachment(false);
         if (policy.getPaid() == null) policy.setPaid(true);
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(policyRepository.save(policy));
+        LeavePolicy saved = policyRepository.save(policy);
+
+        auditTrailService.recordMutation(
+                "LEAVE_POLICY_CREATED",
+                "LeavePolicy",
+                saved.getId(),
+                null,
+                snapshotPolicy(saved),
+                "Created leave policy '" + saved.getLeaveType() + "' with annual quota " + saved.getAnnualQuota()
+        );
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @GetMapping("/leave/policies")
@@ -121,6 +150,8 @@ public class LeavePolicyController {
                     .body(Map.of("message", "Leave policy already exists for type: " + normalizedType, "errors", Map.of()));
         }
 
+        Map<String, Object> oldSnapshot = snapshotPolicy(existing);
+
         existing.setLeaveType(normalizedType);
         existing.setAnnualQuota(body.getAnnualQuota());
         if (body.getCode() != null && !body.getCode().isBlank()) {
@@ -131,7 +162,18 @@ public class LeavePolicyController {
         if (body.getRequiresAttachment() != null) existing.setRequiresAttachment(body.getRequiresAttachment());
         if (body.getPaid() != null) existing.setPaid(body.getPaid());
 
-        return ResponseEntity.ok(policyRepository.save(existing));
+        LeavePolicy updated = policyRepository.save(existing);
+
+        auditTrailService.recordMutation(
+                "LEAVE_POLICY_UPDATED",
+                "LeavePolicy",
+                updated.getId(),
+                oldSnapshot,
+                snapshotPolicy(updated),
+                "Updated leave policy '" + updated.getLeaveType() + "'"
+        );
+
+        return ResponseEntity.ok(updated);
     }
 
     @DeleteMapping("/leave/policies/{id}")
@@ -154,7 +196,18 @@ public class LeavePolicyController {
                     .body(Map.of("message", "Cannot delete leave policy because employee balances already use this leave type", "errors", Map.of()));
         }
 
+        Map<String, Object> oldSnapshot = snapshotPolicy(existing);
         policyRepository.deleteById(id);
+
+        auditTrailService.recordMutation(
+                "LEAVE_POLICY_DELETED",
+                "LeavePolicy",
+                id,
+                oldSnapshot,
+                null,
+                "Deleted leave policy '" + existing.getLeaveType() + "'"
+        );
+
         return ResponseEntity.ok(Map.of("message", "Leave policy deleted"));
     }
 

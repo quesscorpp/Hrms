@@ -1,19 +1,18 @@
 package com.hrms.backend.controller;
 
-import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
 import com.hrms.backend.entity.LeaveBalance;
 import com.hrms.backend.entity.LeavePolicy;
 import com.hrms.backend.entity.LeaveRequest;
 import com.hrms.backend.entity.User;
-import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.HolidayRepository;
 import com.hrms.backend.repository.LeaveBalanceRepository;
 import com.hrms.backend.repository.LeavePolicyRepository;
 import com.hrms.backend.repository.LeaveRequestRepository;
 import com.hrms.backend.repository.UserRepository;
+import com.hrms.backend.service.AuditTrailService;
 import com.hrms.backend.service.EmailNotificationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -39,7 +38,7 @@ public class LeaveWorkflowController {
     private final LeaveRequestRepository leaveRequestRepository;
     private final LeaveBalanceRepository leaveBalanceRepository;
     private final LeavePolicyRepository leavePolicyRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditTrailService auditTrailService;
     private final UserRepository userRepository;
     private final EmployeeRepository employeeRepository;
     private final HolidayRepository holidayRepository;
@@ -51,7 +50,7 @@ public class LeaveWorkflowController {
     public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
                                    LeaveBalanceRepository leaveBalanceRepository,
                                    LeavePolicyRepository leavePolicyRepository,
-                                   AuditLogRepository auditLogRepository,
+                                   AuditTrailService auditTrailService,
                                    UserRepository userRepository,
                                    EmployeeRepository employeeRepository,
                                    HolidayRepository holidayRepository,
@@ -62,7 +61,7 @@ public class LeaveWorkflowController {
         this.leaveRequestRepository = leaveRequestRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
         this.leavePolicyRepository = leavePolicyRepository;
-        this.auditLogRepository = auditLogRepository;
+        this.auditTrailService = auditTrailService;
         this.userRepository = userRepository;
         this.employeeRepository = employeeRepository;
         this.holidayRepository = holidayRepository;
@@ -151,6 +150,24 @@ public class LeaveWorkflowController {
         return getDirectReportEmployeeIds(auth).contains(employeeId);
     }
 
+    private Map<String, Object> snapshotLeave(LeaveRequest leave, LeaveBalance balance) {
+        Map<String, Object> map = new HashMap<>();
+        map.put("id", leave.getId());
+        map.put("employeeId", leave.getEmployeeId());
+        map.put("leaveType", leave.getLeaveType());
+        map.put("startDate", leave.getStartDate() != null ? leave.getStartDate().toString() : null);
+        map.put("endDate", leave.getEndDate() != null ? leave.getEndDate().toString() : null);
+        map.put("totalDays", leave.getTotalDays());
+        map.put("status", leave.getStatus());
+        map.put("managerComment", leave.getManagerComment());
+        map.put("actionedBy", leave.getActionedBy());
+        if (balance != null) {
+            map.put("usedLeaves", balance.getUsedLeaves());
+            map.put("remainingBalance", balance.getRemainingBalance());
+        }
+        return map;
+    }
+
     private List<LeaveRequest> enrichLeaveList(List<LeaveRequest> leaves) {
         if (leaves == null || leaves.isEmpty()) return leaves;
         Set<Long> empIds = leaves.stream()
@@ -218,6 +235,16 @@ public class LeaveWorkflowController {
         req.setStatus("PENDING");
 
         LeaveRequest saved = leaveRequestRepository.save(req);
+
+        auditTrailService.recordMutation(
+                "LEAVE_APPLIED",
+                "LeaveRequest",
+                saved.getId(),
+                null,
+                snapshotLeave(saved, null),
+                "Applied for " + saved.getTotalDays() + " days of " + saved.getLeaveType() + " for employeeId=" + saved.getEmployeeId()
+        );
+
         return ResponseEntity.status(HttpStatus.CREATED).body(enrichLeave(saved));
     }
 
@@ -348,8 +375,9 @@ public class LeaveWorkflowController {
         }
 
         int year = leave.getStartDate().getYear();
+        LeaveBalance balance = null;
         if (!"UNPAID".equalsIgnoreCase(leave.getLeaveType())) {
-            LeaveBalance balance = leaveBalanceRepository
+            balance = leaveBalanceRepository
                     .findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(leave.getEmployeeId(), leave.getLeaveType(), year)
                     .orElse(null);
 
@@ -357,10 +385,15 @@ public class LeaveWorkflowController {
                 return ResponseEntity.badRequest()
                         .body(Map.of("message", "Insufficient leave balance for " + leave.getLeaveType(), "errors", Map.of()));
             }
+        }
 
+        Map<String, Object> oldSnapshot = snapshotLeave(leave, balance);
+
+        LeaveBalance updatedBalance = null;
+        if (balance != null) {
             balance.setUsedLeaves(balance.getUsedLeaves() + leave.getTotalDays());
             balance.setRemainingBalance(balance.getRemainingBalance() - leave.getTotalDays());
-            leaveBalanceRepository.save(balance);
+            updatedBalance = leaveBalanceRepository.save(balance);
         }
 
         String comment = (body != null) ? body.get("comment") : "Approved";
@@ -371,10 +404,16 @@ public class LeaveWorkflowController {
         leave.setActionedBy(actor);
         LeaveRequest updated = leaveRequestRepository.save(leave);
 
-        auditLogRepository.save(new AuditLog(
-                "LEAVE_APPROVED", "LeaveRequest", leave.getId(), actor,
+        Map<String, Object> newSnapshot = snapshotLeave(updated, updatedBalance);
+
+        auditTrailService.recordMutation(
+                "LEAVE_APPROVED",
+                "LeaveRequest",
+                leave.getId(),
+                oldSnapshot,
+                newSnapshot,
                 "Approved " + leave.getTotalDays() + " days of " + leave.getLeaveType() + " for employeeId=" + leave.getEmployeeId()
-        ));
+        );
 
         emailService.sendLeaveStatusEmail(
                 leave.getEmployeeId(), leave.getLeaveType(),
@@ -417,15 +456,21 @@ public class LeaveWorkflowController {
                     .body(Map.of("message", "Leave request is already rejected", "errors", Map.of()));
         }
 
+        int year = leave.getStartDate().getYear();
+        LeaveBalance balance = null;
         if ("APPROVED".equals(leave.getStatus()) && !"UNPAID".equalsIgnoreCase(leave.getLeaveType())) {
-            int year = leave.getStartDate().getYear();
-            leaveBalanceRepository
+            balance = leaveBalanceRepository
                     .findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(leave.getEmployeeId(), leave.getLeaveType(), year)
-                    .ifPresent(balance -> {
-                        balance.setUsedLeaves(Math.max(0.0, balance.getUsedLeaves() - leave.getTotalDays()));
-                        balance.setRemainingBalance(balance.getRemainingBalance() + leave.getTotalDays());
-                        leaveBalanceRepository.save(balance);
-                    });
+                    .orElse(null);
+        }
+
+        Map<String, Object> oldSnapshot = snapshotLeave(leave, balance);
+
+        LeaveBalance updatedBalance = null;
+        if (balance != null) {
+            balance.setUsedLeaves(Math.max(0.0, balance.getUsedLeaves() - leave.getTotalDays()));
+            balance.setRemainingBalance(balance.getRemainingBalance() + leave.getTotalDays());
+            updatedBalance = leaveBalanceRepository.save(balance);
         }
 
         String comment = (body != null) ? body.get("comment") : "Rejected";
@@ -436,10 +481,16 @@ public class LeaveWorkflowController {
         leave.setActionedBy(actor);
         LeaveRequest updated = leaveRequestRepository.save(leave);
 
-        auditLogRepository.save(new AuditLog(
-                "LEAVE_REJECTED", "LeaveRequest", leave.getId(), actor,
+        Map<String, Object> newSnapshot = snapshotLeave(updated, updatedBalance);
+
+        auditTrailService.recordMutation(
+                "LEAVE_REJECTED",
+                "LeaveRequest",
+                leave.getId(),
+                oldSnapshot,
+                newSnapshot,
                 "Rejected " + leave.getTotalDays() + " days of " + leave.getLeaveType() + " for employeeId=" + leave.getEmployeeId()
-        ));
+        );
 
         emailService.sendLeaveStatusEmail(
                 leave.getEmployeeId(), leave.getLeaveType(),

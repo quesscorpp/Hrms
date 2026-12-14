@@ -16,19 +16,51 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class JwtRequestFilter extends OncePerRequestFilter {
+
+    private static final long CACHE_TTL_MS = 60_000L;
+
+    private record CachedEntry<T>(T value, long expiresAt) {
+        boolean isValid() {
+            return System.currentTimeMillis() < expiresAt;
+        }
+    }
+
+    private final Map<String, CachedEntry<Boolean>> blacklistCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedEntry<UserDetails>> userCache = new ConcurrentHashMap<>();
 
     private final JwtUtil jwtUtil;
     private final UserDetailsService userDetailsService;
     private final TokenBlacklistService tokenBlacklistService;
 
-    // We added TokenBlacklistService to the constructor
     public JwtRequestFilter(JwtUtil jwtUtil, @Lazy UserDetailsService userDetailsService, TokenBlacklistService tokenBlacklistService) {
         this.jwtUtil = jwtUtil;
         this.userDetailsService = userDetailsService;
         this.tokenBlacklistService = tokenBlacklistService;
+    }
+
+    private boolean isBlacklistedCached(String jwt) {
+        CachedEntry<Boolean> cached = blacklistCache.get(jwt);
+        if (cached != null && cached.isValid()) {
+            return cached.value();
+        }
+        boolean blacklisted = tokenBlacklistService.isTokenBlacklisted(jwt);
+        blacklistCache.put(jwt, new CachedEntry<>(blacklisted, System.currentTimeMillis() + CACHE_TTL_MS));
+        return blacklisted;
+    }
+
+    private UserDetails loadUserCached(String username) {
+        CachedEntry<UserDetails> cached = userCache.get(username);
+        if (cached != null && cached.isValid()) {
+            return cached.value();
+        }
+        UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
+        userCache.put(username, new CachedEntry<>(userDetails, System.currentTimeMillis() + CACHE_TTL_MS));
+        return userDetails;
     }
 
     @Override
@@ -43,35 +75,30 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
             jwt = authorizationHeader.substring(7);
 
-            // 1. Check if token is in the blacklist
-            if (tokenBlacklistService.isTokenBlacklisted(jwt)) {
-                System.out.println("Blocked attempt to use a blacklisted token.");
+            if (isBlacklistedCached(jwt)) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                return; // Stop the request instantly
+                return;
             }
 
-            // 2. Try-Catch block to prevent 500 Server Errors from bad/old tokens
             try {
                 username = jwtUtil.extractUsername(jwt);
             } catch (JwtException e) {
                 System.out.println("Invalid JWT Token: " + e.getMessage());
-                // We leave username as null, which naturally blocks the request with a 401 Unauthorized
             }
         }
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            
-            UserDetails userDetails = this.userDetailsService.loadUserByUsername(username);
+            UserDetails userDetails = loadUserCached(username);
 
             if (jwtUtil.validateToken(jwt, userDetails)) {
                 UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                         userDetails, null, userDetails.getAuthorities());
-                
+
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(authToken);
             }
         }
-        
+
         chain.doFilter(request, response);
     }
 }
