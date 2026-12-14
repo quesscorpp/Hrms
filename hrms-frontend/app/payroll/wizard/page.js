@@ -28,7 +28,8 @@ import {
 import { request } from "@/services/api";
 import { ENDPOINTS } from "@/services/endpoints";
 import { PAYROLL_ROLES, currentMonth, monthLabel, formatMoney } from "@/services/payrollService";
-import { processPayrollFull, getProcessStatus } from "@/services/payrollExtraService";
+import { processPayrollAsync } from "@/services/payrollExtraService";
+import PayrollFreezeBanner from "@/app/components/PayrollFreezeBanner";
 import { getBatch, createBatch } from "@/services/payrollBatchService";
 import { canSeeNet, MASK } from "@/services/payrollRoleView";
 
@@ -95,6 +96,7 @@ export default function PayrollWizardPage() {
   const [activeCount, setActiveCount] = useState(0);
   const [acknowledged, setAcknowledged] = useState(false);
 
+  const [frozen, setFrozen] = useState(false); // S-4.1 payroll freeze flag
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null);
@@ -214,27 +216,6 @@ export default function PayrollWizardPage() {
   const warningCount = issues.length - errorCount;
 
   // ---- step 4 : process ----
-  useEffect(() => {
-    if (!processing) {
-      queueMicrotask(() => setProgress(null)); // deferred one tick (lint: set-state-in-effect)
-      return;
-    }
-    let stop = false;
-    const tick = async () => {
-      try {
-        const s = await getProcessStatus(month);
-        if (!stop && s.percent !== null) setProgress(s);
-      } catch {
-        /* no status API -> moving bar */
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1500);
-    return () => {
-      stop = true;
-      clearInterval(timer);
-    };
-  }, [processing, month]);
 
   const confirmProcess = async () => {
     if (processing) return;
@@ -242,7 +223,8 @@ export default function PayrollWizardPage() {
     setError("");
     setResult(null);
     try {
-      const data = await processPayrollFull(month);
+      setProgress(null);
+      const data = await processPayrollAsync(month, setProgress);
       setResult({ month, ...data });
       try {
         sessionStorage.setItem(`payroll-errors-${month}`, JSON.stringify(data.errors));
@@ -254,6 +236,7 @@ export default function PayrollWizardPage() {
       setError(err.message || "Payroll processing failed");
     } finally {
       setProcessing(false);
+      setProgress(null);
     }
   };
 
@@ -283,6 +266,7 @@ export default function PayrollWizardPage() {
       </div>
 
       <PayrollTabs />
+      <PayrollFreezeBanner onChange={setFrozen} />
       <Stepper step={step} />
 
       {error && (
@@ -479,7 +463,7 @@ export default function PayrollWizardPage() {
 
                 <button
                   onClick={confirmProcess}
-                  disabled={processing || monthClosed}
+                  disabled={processing || monthClosed || frozen}
                   className="flex items-center gap-2 rounded-full bg-green-500 px-6 py-2.5 text-sm font-semibold text-white hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {processing ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}

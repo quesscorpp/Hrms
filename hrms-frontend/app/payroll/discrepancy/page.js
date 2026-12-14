@@ -4,6 +4,8 @@
 //   GET /api/v1/payroll/reconcile/{month}  (N-28)
 //   Chart: Payroll gross vs Attendance-based gross for the employees with the biggest difference.
 //   Use it BEFORE locking a month: a difference means something is wrong in attendance or in payroll.
+// S-4.2  Employees with a difference are RED. "Recalculate" on a row asks the server to calculate that one employee
+//        (POST /payroll/calculate-single/{employeeId}) and "Apply to draft" saves it (PUT /payroll/{id}/adjust).
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -13,6 +15,13 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react"
 import { PAYROLL_ROLES, currentMonth, monthLabel, formatMoney } from "@/services/payrollService";
 import { isMissingApi } from "@/services/payrollExtraService";
 import { getReconciliation } from "@/services/payrollReconcileService";
+import { request } from "@/services/api";
+import { ENDPOINTS } from "@/services/endpoints";
+import { normalizeRecord } from "@/services/payrollService";
+import { adjustPayroll } from "@/services/features/payrollDraftService";
+import { callApi } from "@/services/features/utils/callApi";
+import { getErrorMessage } from "@/services/features/utils/getErrorMessage";
+import RecalculateRowButton from "../../components/features/RecalculateRowButton.jsx";
 
 const TOLERANCE = 0.5; // differences below 50 paise are rounding, not errors
 
@@ -34,6 +43,8 @@ export default function DiscrepancyPage() {
   const [error, setError] = useState("");
   const [apiMissing, setApiMissing] = useState(false);
   const [onlyDiff, setOnlyDiff] = useState(true);
+  const [records, setRecords] = useState({}); // employeeId -> payroll record of the month (id, gross, deductions)
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
@@ -48,14 +59,25 @@ export default function DiscrepancyPage() {
     });
   }, [router]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepRows = false) => {
     if (!month) return;
     setLoading(true);
     setError("");
     setApiMissing(false);
-    setData(null);
+    if (!keepRows) setData(null);
     try {
       setData(await getReconciliation(month));
+      // the payroll rows of this month: needed to save a correction (the adjust API wants the payroll id)
+      try {
+        const list = await request(ENDPOINTS.payrollDraftMonth(month));
+        const map = {};
+        (Array.isArray(list) ? list : []).map(normalizeRecord).forEach((r) => {
+          map[String(r.employeeId)] = r;
+        });
+        setRecords(map);
+      } catch {
+        setRecords({});
+      }
     } catch (err) {
       if (isMissingApi(err)) setApiMissing(true);
       else setError(err.message || "Could not load the reconciliation");
@@ -70,6 +92,25 @@ export default function DiscrepancyPage() {
       if (allowed) load();
     });
   }, [allowed, load]);
+
+  // "Apply to draft" in the recalculation window: save the server's numbers through the adjust API
+  const applyCalc = async (row, calc) => {
+    const rec = records[String(row.employeeId)];
+    if (!rec) return { ok: false, error: "No payroll record was found for this employee in this month." };
+    const result = await callApi(() =>
+      adjustPayroll(rec.id, {
+        grossSalary: calc.gross,
+        totalDeductions: calc.deductions,
+        reason: "Recalculated from the discrepancy dashboard",
+      })
+    );
+    if (result.ok) {
+      setNotice(`${row.name}: recalculated and saved. The change is in the audit log.`);
+      await load(true);
+      return { ok: true };
+    }
+    return { ok: false, error: getErrorMessage(result) };
+  };
 
   const problems = useMemo(
     () => (data ? data.rows.filter((r) => Math.abs(r.difference) > TOLERANCE) : []),
@@ -120,6 +161,11 @@ export default function DiscrepancyPage() {
         <div className="mb-5 flex items-start gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 py-3 text-sm text-orange-200">
           <AlertTriangle size={16} className="mt-0.5 shrink-0" />
           <span>No reconciliation exists for {monthLabel(month)} yet. Process the payroll of this month first.</span>
+        </div>
+      )}
+      {notice && (
+        <div role="status" className="mb-5 flex items-center gap-3 rounded-xl border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-200">
+          <CheckCircle2 size={16} className="shrink-0" /> {notice}
         </div>
       )}
       {error && (
@@ -209,20 +255,35 @@ export default function DiscrepancyPage() {
                       <th className="px-5 py-3 text-right font-medium">Attendance</th>
                       <th className="px-5 py-3 text-right font-medium">Difference</th>
                       <th className="px-5 py-3 font-medium">Note</th>
+                      <th className="px-5 py-3 text-right font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.map((r) => (
-                      <tr key={r.key} className="border-t border-white/10 hover:bg-white/5">
-                        <td className="px-5 py-3 font-medium text-slate-100">{r.name}</td>
+                    {shown.map((r) => {
+                      const bad = Math.abs(r.difference) > TOLERANCE;
+                      const rec = records[String(r.employeeId)];
+                      return (
+                      <tr key={r.key} className={`border-t border-white/10 ${bad ? "bg-red-500/10 hover:bg-red-500/15" : "hover:bg-white/5"}`}>
+                        <td className={`px-5 py-3 font-medium ${bad ? "text-red-200" : "text-slate-100"}`}>{r.name}</td>
                         <td className="px-5 py-3 text-right text-slate-300">{formatMoney(r.payroll)}</td>
                         <td className="px-5 py-3 text-right text-slate-300">{formatMoney(r.attendance)}</td>
-                        <td className={`px-5 py-3 text-right font-semibold ${Math.abs(r.difference) > TOLERANCE ? "text-orange-300" : "text-green-300"}`}>
+                        <td className={`px-5 py-3 text-right font-semibold ${bad ? "text-red-300" : "text-green-300"}`}>
                           {formatMoney(r.difference)}
                         </td>
-                        <td className="px-5 py-3 text-slate-400">{r.reason || (Math.abs(r.difference) > TOLERANCE ? "Check attendance / LOP" : "Match")}</td>
+                        <td className="px-5 py-3 text-slate-400">{r.reason || (bad ? "Check attendance / LOP" : "Match")}</td>
+                        <td className="whitespace-nowrap px-5 py-3 text-right">
+                          {bad && (
+                            <RecalculateRowButton
+                              row={{ employeeId: r.employeeId, name: r.name, gross: rec?.gross ?? r.payroll, deductions: rec?.deductions ?? 0 }}
+                              month={month}
+                              canApply
+                              onApply={applyCalc}
+                            />
+                          )}
+                        </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
