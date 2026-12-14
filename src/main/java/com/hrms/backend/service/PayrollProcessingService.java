@@ -1,5 +1,6 @@
 package com.hrms.backend.service;
 
+import com.hrms.backend.audit.Audit;
 import com.hrms.backend.entity.*;
 import com.hrms.backend.exception.PayrollValidationException;
 import com.hrms.backend.repository.*;
@@ -48,6 +49,7 @@ public class PayrollProcessingService {
     private final EmployeeRepository employeeRepository;
     private final SalaryStructureRepository structureRepository;
     private final LeaveRequestRepository leaveRequestRepository;
+    private final OtRequestRepository otRequestRepository;
     private final PayrollRepository payrollRepository;
     private final PayrollBatchRepository payrollBatchRepository;
     private final PayrollBatchService payrollBatchService;
@@ -62,6 +64,7 @@ public class PayrollProcessingService {
             EmployeeRepository employeeRepository,
             SalaryStructureRepository structureRepository,
             LeaveRequestRepository leaveRequestRepository,
+            OtRequestRepository otRequestRepository,
             PayrollRepository payrollRepository,
             PayrollBatchRepository payrollBatchRepository,
             PayrollBatchService payrollBatchService,
@@ -75,6 +78,7 @@ public class PayrollProcessingService {
         this.employeeRepository = employeeRepository;
         this.structureRepository = structureRepository;
         this.leaveRequestRepository = leaveRequestRepository;
+        this.otRequestRepository = otRequestRepository;
         this.payrollRepository = payrollRepository;
         this.payrollBatchRepository = payrollBatchRepository;
         this.payrollBatchService = payrollBatchService;
@@ -101,6 +105,7 @@ public class PayrollProcessingService {
     }
 
     @Transactional
+    @Audit(entityType = "Payroll")
     public Map<String, Object> processMonthlyPayrollWithSummary(String monthStr) {
         YearMonth ym;
         try {
@@ -212,14 +217,23 @@ public class PayrollProcessingService {
                 }
                 double arrears = arrearsAmount.setScale(2, RoundingMode.HALF_UP).doubleValue();
 
+                // Only APPROVED OT requests contribute to OT pay; PENDING/REJECTED yield 0 hours ($0 OT pay)
+                double approvedOtHours = otRequestRepository
+                        .findByEmployeeIdAndStatusAndOtDateBetween(emp.getId(), "APPROVED", startOfMonth, endOfMonth)
+                        .stream()
+                        .map(OtRequest::getOtHours)
+                        .filter(Objects::nonNull)
+                        .mapToDouble(BigDecimal::doubleValue)
+                        .sum();
+
                 Map<String, Object> calc;
                 if (matchedStructure != null && matchedStructure.getComponents() != null
                         && !matchedStructure.getComponents().isEmpty()) {
-                    calc = salaryCalculationService.calculateFromStructureWithArrears(
-                            matchedStructure, arrears, lopDays, workingDaysInMonth, 0.0, emp.getState(), endOfMonth);
+                    calc = salaryCalculationService.calculateFromStructureWithArrearsAndOt(
+                            matchedStructure, arrears, approvedOtHours, lopDays, workingDaysInMonth, 0.0, emp.getState(), endOfMonth);
                 } else {
-                    calc = salaryCalculationService.calculateSalaryBreakdownWithArrears(
-                            15000.0, 6000.0, 4000.0, arrears, 0.0, lopDays, workingDaysInMonth, emp.getState());
+                    calc = salaryCalculationService.calculateSalaryBreakdownWithArrearsAndOt(
+                            15000.0, 6000.0, 4000.0, arrears, approvedOtHours, 0.0, lopDays, workingDaysInMonth, emp.getState());
                 }
 
                 double gross = round2(((Number) calc.get("grossSalary")).doubleValue());
@@ -251,7 +265,7 @@ public class PayrollProcessingService {
 
             List<Payroll> savedPayrolls = payrollRepository.saveAllAndFlush(payrollHeaders);
 
-            List<PayrollItemRow> itemRows = new ArrayList<>(savedPayrolls.size() * 7);
+            List<PayrollItemRow> itemRows = new ArrayList<>(savedPayrolls.size() * 8);
             for (int i = 0; i < savedPayrolls.size(); i++) {
                 Long payrollId = savedPayrolls.get(i).getId();
                 Map<String, Object> calc = breakdowns.get(i).values();
@@ -260,6 +274,7 @@ public class PayrollProcessingService {
                 addRowIfPositive(itemRows, payrollId, "HRA", "EARNING", calc.get("hra"));
                 addRowIfPositive(itemRows, payrollId, "Allowances", "EARNING", calc.get("allowances"));
                 addRowIfPositive(itemRows, payrollId, "Arrears", "EARNING", calc.get("arrears"));
+                addRowIfPositive(itemRows, payrollId, "Overtime", "EARNING", calc.get("otPay"));
                 addRowIfPositive(itemRows, payrollId, "PF", "DEDUCTION", calc.get("pf"));
                 addRowIfPositive(itemRows, payrollId, "ESI", "DEDUCTION", calc.get("esi"));
                 addRowIfPositive(itemRows, payrollId, "Professional Tax", "DEDUCTION", calc.get("professionalTax"));

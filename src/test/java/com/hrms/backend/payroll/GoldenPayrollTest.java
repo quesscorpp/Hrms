@@ -40,6 +40,7 @@ class GoldenPayrollTest {
     @Autowired private SalaryStructureRepository salaryStructureRepository;
     @Autowired private LeaveRequestRepository leaveRequestRepository;
     @Autowired private SalaryRevisionRepository salaryRevisionRepository;
+    @Autowired private OtRequestRepository otRequestRepository;
     @Autowired private PayrollRepository payrollRepository;
 
     private Organization ensureOrg() {
@@ -102,7 +103,7 @@ class GoldenPayrollTest {
     }
 
     @Test
-    void goldenPersona4_and_5_endToEndPipeline_lopAndMidMonthArrears() {
+    void goldenPersona4_5_6_endToEndPipeline_lopArrearsApprovedVsUnapprovedOt() {
         String month = "2026-09";
         Organization org = ensureOrg();
 
@@ -126,6 +127,17 @@ class GoldenPayrollTest {
         arrStruct.setTotalEarnings(40000.0);
         salaryStructureRepository.save(arrStruct);
 
+        SalaryStructure otStruct = new SalaryStructure();
+        otStruct.setDesignation("GOLDEN_OT_DEV");
+        Map<String, Double> otComps = new LinkedHashMap<>();
+        otComps.put("Basic", 26000.0);
+        otComps.put("HRA", 10000.0);
+        otComps.put("Allowances", 4000.0);
+        otStruct.setComponents(otComps);
+        otStruct.setTotalEarnings(40000.0);
+        salaryStructureRepository.save(otStruct);
+
+        // Persona 4: LOP employee (2 unpaid days)
         Employee lopEmp = new Employee();
         lopEmp.setOrganization(org);
         lopEmp.setEmployeeCode("GLD001");
@@ -148,6 +160,7 @@ class GoldenPayrollTest {
         lopLeave.setStatus("APPROVED");
         leaveRequestRepository.save(lopLeave);
 
+        // Persona 5: Mid-month revision arrears employee
         Employee arrEmp = new Employee();
         arrEmp.setOrganization(org);
         arrEmp.setEmployeeCode("GLD002");
@@ -168,6 +181,58 @@ class GoldenPayrollTest {
         rev.setNewMonthlyGross(new BigDecimal("46000.00"));
         salaryRevisionRepository.save(rev);
 
+        // Persona 6A: Approved OT employee (8 approved hrs @ 2x hourly on Basic 26000 = 2000.00 OT pay)
+        Employee approvedOtEmp = new Employee();
+        approvedOtEmp.setOrganization(org);
+        approvedOtEmp.setEmployeeCode("GLD003");
+        approvedOtEmp.setFirstName("Golden");
+        approvedOtEmp.setLastName("ApprovedOt");
+        approvedOtEmp.setEmail("golden.approved.ot@hrms.test");
+        approvedOtEmp.setDesignation("GOLDEN_OT_DEV");
+        approvedOtEmp.setState("Telangana");
+        approvedOtEmp.setStatus("ACTIVE");
+        approvedOtEmp.setPanNumber("KLMNO9012P");
+        approvedOtEmp.setBankAccountNumber("111222333444");
+        approvedOtEmp = employeeRepository.save(approvedOtEmp);
+
+        OtRequest approvedOt = new OtRequest();
+        approvedOt.setEmployee(approvedOtEmp);
+        approvedOt.setOtDate(LocalDate.of(2026, 9, 12));
+        approvedOt.setOtHours(new BigDecimal("8.00"));
+        approvedOt.setStatus("APPROVED");
+        approvedOt.setReason("Release deployment support");
+        otRequestRepository.save(approvedOt);
+
+        // Persona 6B: Unapproved OT employee (PENDING + REJECTED OT must yield $0.00 OT pay)
+        Employee unapprovedOtEmp = new Employee();
+        unapprovedOtEmp.setOrganization(org);
+        unapprovedOtEmp.setEmployeeCode("GLD004");
+        unapprovedOtEmp.setFirstName("Golden");
+        unapprovedOtEmp.setLastName("UnapprovedOt");
+        unapprovedOtEmp.setEmail("golden.unapproved.ot@hrms.test");
+        unapprovedOtEmp.setDesignation("GOLDEN_OT_DEV");
+        unapprovedOtEmp.setState("Telangana");
+        unapprovedOtEmp.setStatus("ACTIVE");
+        unapprovedOtEmp.setPanNumber("PQRST3456U");
+        unapprovedOtEmp.setBankAccountNumber("555666777888");
+        unapprovedOtEmp = employeeRepository.save(unapprovedOtEmp);
+
+        OtRequest pendingOt = new OtRequest();
+        pendingOt.setEmployee(unapprovedOtEmp);
+        pendingOt.setOtDate(LocalDate.of(2026, 9, 14));
+        pendingOt.setOtHours(new BigDecimal("6.00"));
+        pendingOt.setStatus("PENDING");
+        pendingOt.setReason("Unapproved extra hours");
+        otRequestRepository.save(pendingOt);
+
+        OtRequest rejectedOt = new OtRequest();
+        rejectedOt.setEmployee(unapprovedOtEmp);
+        rejectedOt.setOtDate(LocalDate.of(2026, 9, 18));
+        rejectedOt.setOtHours(new BigDecimal("4.00"));
+        rejectedOt.setStatus("REJECTED");
+        rejectedOt.setReason("Rejected OT claim");
+        otRequestRepository.save(rejectedOt);
+
         Map<String, Object> summary = payrollProcessingService.processMonthlyPayrollWithSummary(month);
         Long batchId = (Long) summary.get("batchId");
         assertNotNull(batchId);
@@ -175,6 +240,8 @@ class GoldenPayrollTest {
         List<Payroll> payrolls = payrollRepository.findByBatchId(batchId);
         Long lopEmpId = lopEmp.getId();
         Long arrEmpId = arrEmp.getId();
+        Long approvedOtEmpId = approvedOtEmp.getId();
+        Long unapprovedOtEmpId = unapprovedOtEmp.getId();
 
         Payroll lopPayroll = payrolls.stream().filter(p -> lopEmpId.equals(p.getEmployeeId())).findFirst().orElseThrow();
         assertExactAmount("E2E LOP Gross", "39000.00", money(lopPayroll.getGrossSalary()));
@@ -186,5 +253,17 @@ class GoldenPayrollTest {
         assertExactAmount("E2E Arrears Gross (40000 + 3000)", "43000.00", money(arrPayroll.getGrossSalary()));
         assertExactAmount("E2E Arrears Deductions", "2600.00", money(arrPayroll.getTotalDeductions()));
         assertExactAmount("E2E Arrears Net Pay", "40400.00", money(arrPayroll.getNetSalary()));
+
+        // Approved OT: Base 40000 + 2000 OT = 42000.00 Gross; PF 3000 + PT 200 = 3200.00 Deductions -> 38800.00 Net
+        Payroll approvedOtPayroll = payrolls.stream().filter(p -> approvedOtEmpId.equals(p.getEmployeeId())).findFirst().orElseThrow();
+        assertExactAmount("E2E Approved OT Gross (40000 + 2000 OT)", "42000.00", money(approvedOtPayroll.getGrossSalary()));
+        assertExactAmount("E2E Approved OT Deductions", "3200.00", money(approvedOtPayroll.getTotalDeductions()));
+        assertExactAmount("E2E Approved OT Net Pay", "38800.00", money(approvedOtPayroll.getNetSalary()));
+
+        // Unapproved OT (PENDING + REJECTED): $0.00 OT pay -> 40000.00 Gross, 3200.00 Deductions -> 36800.00 Net
+        Payroll unapprovedOtPayroll = payrolls.stream().filter(p -> unapprovedOtEmpId.equals(p.getEmployeeId())).findFirst().orElseThrow();
+        assertExactAmount("E2E Unapproved OT Gross ($0 OT)", "40000.00", money(unapprovedOtPayroll.getGrossSalary()));
+        assertExactAmount("E2E Unapproved OT Deductions", "3200.00", money(unapprovedOtPayroll.getTotalDeductions()));
+        assertExactAmount("E2E Unapproved OT Net Pay", "36800.00", money(unapprovedOtPayroll.getNetSalary()));
     }
 }

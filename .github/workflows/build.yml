@@ -23,10 +23,13 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Run Backend Tests
+      - name: Run Golden Payroll CI Gate ($0.01 Precision)
         run: |
           chmod +x mvnw
-          ./mvnw test
+          ./mvnw test -Dtest=GoldenPayrollTest
+
+      - name: Run Backend Tests
+        run: ./mvnw test
 
       - name: Package Backend
         run: ./mvnw package -DskipTests

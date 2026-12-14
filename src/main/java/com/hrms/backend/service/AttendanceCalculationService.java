@@ -12,6 +12,8 @@ public class AttendanceCalculationService {
 
     public static final int GRACE_PERIOD_MINUTES = 15;
     public static final int HALF_DAY_THRESHOLD_MINUTES = 240; // 4 Hours
+    public static final long MAX_WORKING_MINUTES_CAP = 720L;  // 12 Hours
+    public static final double EARTH_RADIUS_METERS = 6_371_000.0;
 
     public void calculateAttendanceMetrics(Attendance attendance, Shift shift) {
         if (shift == null) {
@@ -68,9 +70,16 @@ public class AttendanceCalculationService {
 
         int breakMinutes = shift.getBreakDurationMinutes() != null ? shift.getBreakDurationMinutes() : 0;
         long netWorkingMinutes = Math.max(0, totalMinutes - breakMinutes);
+
+        // 5. 12-Hour Cap Rejection (720 minutes max)
+        if (netWorkingMinutes > MAX_WORKING_MINUTES_CAP) {
+            throw new IllegalArgumentException(
+                    "Working duration (" + netWorkingMinutes + " mins) exceeds the 12-hour (720 minutes) cap");
+        }
+
         attendance.setWorkingMinutes(netWorkingMinutes);
 
-        // 5. Status Resolution
+        // 6. Status Resolution
         if (netWorkingMinutes < HALF_DAY_THRESHOLD_MINUTES) {
             attendance.setStatus("HALF_DAY");
         } else if (isLate) {
@@ -78,5 +87,33 @@ public class AttendanceCalculationService {
         } else {
             attendance.setStatus("PRESENT");
         }
+    }
+
+    /**
+     * Haversine distance in meters between employee GPS coordinates and office geofence center.
+     */
+    public double calculateGeofenceDistanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double radLat1 = Math.toRadians(lat1);
+        double radLat2 = Math.toRadians(lat2);
+
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(radLat1) * Math.cos(radLat2)
+                * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_METERS * c;
+    }
+
+    /**
+     * Returns true if employee coordinates fall within allowedRadiusMeters of office coordinates.
+     */
+    public boolean isWithinGeofence(Double empLat, Double empLon,
+                                    double officeLat, double officeLon,
+                                    double allowedRadiusMeters) {
+        if (empLat == null || empLon == null || allowedRadiusMeters <= 0.0) {
+            return false;
+        }
+        return calculateGeofenceDistanceMeters(empLat, empLon, officeLat, officeLon) <= allowedRadiusMeters;
     }
 }
