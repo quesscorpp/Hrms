@@ -14,6 +14,7 @@ import {
   approveRegularization, rejectRegularization, bulkRegularization, hrRegularize,
 } from "@/services/workflowService";
 import { useSession } from "@/services/features/utils/useSession";
+import { friendlyError } from "@/services/friendlyError";
 
 const ROLES = ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"];
 
@@ -61,7 +62,7 @@ export default function OtRegularizationPage() {
       setError("");
     } catch (e) {
       setRows([]);
-      setError(e.message);
+      setError(friendlyError(e, "Overtime and regularization approvals"));
     }
   }, [tab]);
 

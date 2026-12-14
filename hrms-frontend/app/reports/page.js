@@ -6,7 +6,7 @@
 //  - chart: Chart.js bar chart, counts per value of any column
 //  - virtual scrolling: only the ~20 visible rows exist in the page, so 50,000 rows do not lag
 //  - Export modal: PDF (print -> "Save as PDF"), Excel (.xlsx) or CSV, with column choice
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from "chart.js";
 import { Bar } from "react-chartjs-2";
 import ExportOptionsModal from "../components/ExportOptionsModal";
@@ -14,6 +14,7 @@ import MainLayout from "../components/MainLayout";
 import Alert from "../components/common/Alert";
 import { getDepartments, getReportPage } from "@/services/workflowService";
 import { useSession } from "@/services/features/utils/useSession";
+import { friendlyError } from "@/services/friendlyError";
 
 const ROLES = ["HR_ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"];
 const ROW_H = 40;
@@ -66,7 +67,8 @@ export default function ReportsPage() {
   const [rows, setRows] = useState([]);
   const [shown, setShown] = useState([]); // chosen columns
   const [chartCol, setChartCol] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true); // true at first: no "No data yet" flash while the first load runs
+  const [ran, setRan] = useState(false); // has a report been requested at least once
   const [error, setError] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
@@ -79,7 +81,7 @@ export default function ReportsPage() {
   const columns = useMemo(() => (rows[0] ? Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object") : []), [rows]);
   const cols = columns.filter((c) => shown.includes(c));
 
-  const run = async () => {
+  const run = useCallback(async () => {
     if (from && to && from > to) return setError("'From' date must be before 'To' date.");
     setLoading(true);
     setError("");
@@ -88,7 +90,7 @@ export default function ReportsPage() {
       let page = 0;
       let totalPages = 1;
       do {
-        const res = await getReportPage({ reportType: type, fromDate: from, toDate: to, departmentId: dept, page, size: 500 });
+        const res = await getReportPage({ reportType: type, fromDate: from, toDate: to, departmentId: dept, page, size: 200 }); // the backend allows at most 200 rows per page
         all = all.concat(res.rows);
         totalPages = res.totalPages;
         page += 1;
@@ -100,12 +102,18 @@ export default function ReportsPage() {
       setScrollTop(0);
       if (box.current) box.current.scrollTop = 0;
     } catch (e) {
-      setError(e.message);
+      setError(friendlyError(e, "Reports"));
       setRows([]);
     } finally {
       setLoading(false);
+      setRan(true);
     }
-  };
+  }, [type, from, to, dept]);
+
+  // show the report when the page opens and again whenever a filter changes
+  useEffect(() => {
+    queueMicrotask(run);
+  }, [run]);
 
   const toggleCol = (c) => setShown((s) => (s.includes(c) ? s.filter((x) => x !== c) : [...s, c]));
 
@@ -207,7 +215,10 @@ export default function ReportsPage() {
           </div>
         </>
       )}
-      {!loading && rows.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No data yet. Choose filters and click Generate report.</p>}
+      {loading && <p className="py-10 text-center text-sm text-slate-400">Loading report...</p>}
+      {!loading && ran && !error && rows.length === 0 && (
+        <p className="py-10 text-center text-sm text-slate-400">The backend returned 0 records for these filters. Clear the dates or choose All departments.</p>
+      )}
       <ExportOptionsModal
         open={exportOpen}
         rows={rows}

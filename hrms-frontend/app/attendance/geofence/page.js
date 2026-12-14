@@ -10,6 +10,7 @@ import MainLayout from "../../components/MainLayout";
 import Alert from "../../components/common/Alert";
 import { getGeofence, saveGeofence } from "@/services/workflowService";
 import { useSession } from "@/services/features/utils/useSession";
+import { friendlyError } from "@/services/friendlyError";
 
 const ROLES = ["HR_ADMIN", "SUPER_ADMIN"];
 const BSSID = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
@@ -63,7 +64,7 @@ export default function GeofencePage() {
         }));
         setMeta({ updatedBy: d.updatedBy || "", updatedAt: d.updatedAt || "" });
       })
-      .catch((e) => alive && setError(e.message))
+      .catch((e) => alive && setError(friendlyError(e, "Geofence settings")))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
@@ -120,7 +121,7 @@ export default function GeofencePage() {
       setMeta({ updatedBy: d?.updatedBy || "", updatedAt: d?.updatedAt || "" });
       setNotice("Settings saved.");
     } catch (err) {
-      setError(err.message);
+      setError(friendlyError(err, "Geofence settings"));
     } finally {
       setSaving(false);
     }
