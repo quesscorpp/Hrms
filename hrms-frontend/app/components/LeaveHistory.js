@@ -22,6 +22,7 @@ export default function LeaveHistory() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("ALL");
+  const [dateDir, setDateDir] = useState("desc"); // T-05: sort by Applied on
 
   useEffect(() => {
     let active = true;
@@ -43,7 +44,10 @@ export default function LeaveHistory() {
     };
   }, []);
 
-  const shown = filter === "ALL" ? requests : requests.filter((r) => r.status === filter);
+  const filtered = filter === "ALL" ? requests : requests.filter((r) => r.status === filter);
+  // T-05: newest first by default, click "Applied on" to flip
+  const time = (v) => { const t = Date.parse(v); return Number.isNaN(t) ? 0 : t; };
+  const shown = [...filtered].sort((a, b) => (dateDir === "desc" ? time(b.appliedOn) - time(a.appliedOn) : time(a.appliedOn) - time(b.appliedOn)));
   const count = (key) => requests.filter((r) => r.status === key).length;
 
   return (
@@ -86,7 +90,7 @@ export default function LeaveHistory() {
               <th className="px-5 py-3 font-medium">Days</th>
               <th className="px-5 py-3 font-medium">Reason</th>
               <th className="px-5 py-3 font-medium">Status</th>
-              <th className="px-5 py-3 font-medium">Applied on</th>
+              <th className="cursor-pointer select-none px-5 py-3 font-medium" onClick={() => setDateDir((d) => (d === "desc" ? "asc" : "desc"))} title="Click to sort">Applied on {dateDir === "desc" ? "▼" : "▲"}</th>
             </tr>
           </thead>
           <tbody>
