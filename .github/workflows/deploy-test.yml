@@ -37,8 +37,7 @@ jobs:
             repo: hrms-web
             context: hrms-frontend
             service: hrms-staging-web
-            build_args: |
-              NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            build_args: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,7 +80,7 @@ jobs:
           push: true
           provenance: false
           tags: ${{ env.ECR_REGISTRY }}/${{ matrix.repo }}:${{ env.TAG }}
-          build-args: ${{ matrix.build_args }}
+          build-args: ${{ matrix.name == 'web' && format('NEXT_PUBLIC_API_URL={0}', vars.NEXT_PUBLIC_API_URL) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
