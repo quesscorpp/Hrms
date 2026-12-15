@@ -17,6 +17,14 @@ const text = (v) => (typeof v === "object" && v !== null ? v.name : v) || "—";
 
 const PAGE_SIZE = 20; // S-03: rows per page (the backend sends only this many)
 
+// S-01: sort a copy of the rows (the original list is never changed)
+const sortRows = (list, sort) => {
+  const copy = [...list].sort((a, b) =>
+    String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
+  );
+  return sort.dir === "desc" ? copy.reverse() : copy;
+};
+
 export default function EmployeeDirectoryPage() {
   const [employees, setEmployees] = useState([]);
   const [query, setQuery] = useState("");
@@ -194,13 +202,7 @@ export default function EmployeeDirectoryPage() {
   };
 
   // S-01: sort, then show one page of PAGE_SIZE rows
-  const sorted = useMemo(() => {
-    const list = [...filtered];
-    list.sort((a, b) =>
-      String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
-    );
-    return sort.dir === "desc" ? list.reverse() : list;
-  }, [filtered, sort]);
+  const sorted = sortRows(filtered, sort);
   const totalPages = serverPaged ? Math.max(1, serverPages) : Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = serverPaged ? sorted : sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
