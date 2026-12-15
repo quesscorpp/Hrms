@@ -1,10 +1,22 @@
-
 package com.hrms.backend.service;
 
+import com.hrms.backend.entity.ProfessionalTaxSlab;
+import com.hrms.backend.entity.SalaryComponent;
+import com.hrms.backend.entity.SalaryStructure;
+import com.hrms.backend.entity.StatutoryConfig;
+import com.hrms.backend.repository.ProfessionalTaxSlabRepository;
+import com.hrms.backend.repository.SalaryComponentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class SalaryCalculationServiceTest {
 
@@ -71,5 +83,98 @@ class SalaryCalculationServiceTest {
     void testRoundUpAboveHalf() {
         assertEquals(101.00,
                 service.calculateGrossSalary(100.999, 0, 0), 0.001);
+    }
+
+    @Test
+    void testNetSalaryOvertimeAndLop() {
+        assertEquals(15000.0, service.calculateNetSalary(20000.0, 5000.0), 0.001);
+        assertEquals(0.0, service.calculateNetSalary(10000.0, 15000.0), 0.001);
+        assertEquals(0.0, service.calculateNetSalary(-500.0, 1000.0), 0.001);
+
+        // (30000 / (30 * 8)) * 2.0 * 10 = 125 * 20 = 2500.0
+        assertEquals(2500.0, service.calculateOvertimePay(30000.0, 10.0, 30), 0.001);
+        assertEquals(0.0, service.calculateOvertimePay(0.0, 10.0, 30), 0.001);
+
+        // LOP deduction: (30000 / 30) * 3 = 3000.0, clamped to totalWorkingDays
+        assertEquals(3000.0, service.calculateLopDeduction(30000.0, 3, 30), 0.001);
+        assertEquals(30000.0, service.calculateLopDeduction(30000.0, 45, 30), 0.001);
+        assertEquals(0.0, service.calculateLopDeduction(30000.0, 0, 30), 0.001);
+    }
+
+    @Test
+    void testProfessionalTaxStatesAndDbSlabs() {
+        assertEquals(0.0, service.calculateProfessionalTax(15000.0, "Telangana"), 0.001);
+        assertEquals(150.0, service.calculateProfessionalTax(18000.0, "AP"), 0.001);
+        assertEquals(200.0, service.calculateProfessionalTax(25000.0, "TS"), 0.001);
+        assertEquals(175.0, service.calculateProfessionalTax(9000.0, "MH"), 0.001);
+        assertEquals(200.0, service.calculateProfessionalTax(26000.0, "KA"), 0.001);
+        assertEquals(135.0, service.calculateProfessionalTax(25000.0, "TN"), 0.001);
+        assertEquals(200.0, service.calculateProfessionalTax(15000.0, "GJ"), 0.001);
+        assertEquals(130.0, service.calculateProfessionalTax(22000.0, "WB"), 0.001);
+
+        StatutoryConfigService cfgService = mock(StatutoryConfigService.class);
+        ProfessionalTaxSlabRepository ptRepo = mock(ProfessionalTaxSlabRepository.class);
+        SalaryComponentRepository compRepo = mock(SalaryComponentRepository.class);
+
+        StatutoryConfig cfg = new StatutoryConfig();
+        cfg.setPfPercent(BigDecimal.valueOf(10));
+        cfg.setPfWageCeiling(BigDecimal.valueOf(12000));
+        cfg.setEsiPercent(BigDecimal.valueOf(1));
+        cfg.setEsiGrossThreshold(BigDecimal.valueOf(25000));
+        when(cfgService.getActiveConfig(any())).thenReturn(cfg);
+
+        ProfessionalTaxSlab slab = new ProfessionalTaxSlab();
+        slab.setMinSalary(BigDecimal.valueOf(10000));
+        slab.setMaxSalary(BigDecimal.valueOf(50000));
+        slab.setMonthlyTax(BigDecimal.valueOf(175));
+        when(cfgService.getEffectivePtSlabs(eq("Karnataka"), any())).thenReturn(List.of(slab));
+
+        SalaryCalculationService customService = new SalaryCalculationService(
+                new DynamicFormulaEngine(), new ArrearsCalculationService(), cfgService, ptRepo, compRepo);
+
+        assertEquals(1200.0, customService.calculatePF(20000.0), 0.001);
+        assertEquals(200.0, customService.calculateESI(20000.0), 0.001);
+        assertEquals(175.0, customService.calculateProfessionalTax(30000.0, "Karnataka"), 0.001);
+    }
+
+    @Test
+    void testBreakdownsArrearsMidMonthJoinerAndFormulaStructure() {
+        Map<String, Object> breakdown = service.calculateSalaryBreakdownWithArrearsAndOt(
+                20000.0, 10000.0, 5000.0, 2000.0, 4.0, 500.0, 0, 30, "Telangana");
+        assertNotNull(breakdown.get("grossSalary"));
+        assertNotNull(breakdown.get("netSalary"));
+
+        Map<String, Object> zeroNet = service.calculateSalaryBreakdown(
+                10000.0, 2000.0, 0.0, 15000.0, 0, 30, "Telangana");
+        assertEquals(true, zeroNet.get("zeroNetPayTriggered"));
+        assertEquals(0.0, zeroNet.get("netSalary"));
+
+        YearMonth dec2026 = YearMonth.of(2026, 12);
+        double arrears = service.calculateMidMonthArrears(
+                dec2026, LocalDate.of(2026, 12, 16), 30000.0, 36000.0);
+        assertTrue(arrears >= 0.0);
+
+        Map<String, Object> midJoiner = service.calculateMidMonthJoinerBreakdown(
+                dec2026, LocalDate.of(2026, 12, 17), 31000.0, 15500.0, 0.0, 0.0, 0, 31, "Telangana");
+        assertTrue(((double) midJoiner.get("basic")) < 31000.0);
+
+        SalaryComponentRepository compRepo = mock(SalaryComponentRepository.class);
+        SalaryComponent hraFormula = new SalaryComponent();
+        hraFormula.setName("HRA");
+        hraFormula.setFormulaString("basic * 0.4");
+        when(compRepo.findAll()).thenReturn(List.of(hraFormula));
+
+        SalaryCalculationService formulaService = new SalaryCalculationService(
+                new DynamicFormulaEngine(), new ArrearsCalculationService(), null, null, compRepo);
+
+        SalaryStructure structure = new SalaryStructure();
+        structure.setComponents(Map.of("Basic", 20000.0, "HRA", 0.0, "Special Allowance", 5000.0));
+        Map<String, Object> fromStruct = formulaService.calculateFromStructure(
+                structure, 0, 30, 0.0, "Telangana");
+        assertEquals(8000.0, ((double) fromStruct.get("hra")), 0.001);
+        assertEquals(33000.0, ((double) fromStruct.get("grossSalary")), 0.001);
+
+        assertEquals(0.0, service.calculateApprovedOvertimePay(30000.0, 30, BigDecimal.ZERO, 2.0), 0.001);
+        assertTrue(service.calculateApprovedOvertimePay(30000.0, 30, BigDecimal.valueOf(2), 2.0) > 0.0);
     }
 }

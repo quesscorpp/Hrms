@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -69,6 +70,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
         String email = credentials.get("email");
         String password = credentials.get("password");
@@ -101,6 +103,7 @@ public class AuthController {
      * Accepts Authorization: Bearer <currentToken> (recommended) or body { "token": "<currentToken>" }.
      */
     @PostMapping("/refresh")
+    @Transactional(readOnly = true)
     public ResponseEntity<?> refreshToken(HttpServletRequest request,
                                           Authentication authentication,
                                           @RequestBody(required = false) Map<String, String> body) {

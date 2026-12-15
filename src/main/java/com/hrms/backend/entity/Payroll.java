@@ -6,15 +6,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "payroll", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"employee_id", "payroll_month", "batch_id"})
-})
+@Table(
+    name = "payroll",
+    uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"employee_id", "payroll_month", "batch_id"})
+    },
+    indexes = {
+        @Index(name = "idx_payroll_employee_month", columnList = "employee_id, payroll_month"),
+        @Index(name = "idx_payroll_month_batch_status", columnList = "payroll_month, batch_id, status")
+    }
+)
 public class Payroll {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    
+
     @Column(name = "batch_id")
     private Long batchId;
 
@@ -42,7 +49,7 @@ public class Payroll {
     @Column(nullable = false)
     private String status = "Draft"; // Draft, Locked, Paid
 
-    @OneToMany(mappedBy = "payroll", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    @OneToMany(mappedBy = "payroll", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<PayrollItem> items = new ArrayList<>();
 
     private LocalDateTime processedAt = LocalDateTime.now();
@@ -53,14 +60,9 @@ public class Payroll {
         items.add(item);
         item.setPayroll(this);
     }
-    public Long getBatchId() {
-        return batchId;
-    }
 
-    public void setBatchId(Long batchId) {
-        this.batchId = batchId;
-    }
-
+    public Long getBatchId() { return batchId; }
+    public void setBatchId(Long batchId) { this.batchId = batchId; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getEmployeeId() { return employeeId; }

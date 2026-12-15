@@ -1,5 +1,8 @@
 package com.hrms.backend.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.hrms.backend.entity.ProfessionalTaxSlab;
 import com.hrms.backend.entity.StatutoryConfig;
 import com.hrms.backend.entity.TdsTaxSlab;
@@ -7,40 +10,74 @@ import com.hrms.backend.repository.ProfessionalTaxSlabRepository;
 import com.hrms.backend.repository.StatutoryConfigRepository;
 import com.hrms.backend.repository.TdsTaxSlabRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class StatutoryConfigService {
 
+    private static final Duration TAX_CACHE_TTL = Duration.ofMinutes(15);
+    private static final String CACHE_PREFIX = "hrms:taxrules:";
+
     private final StatutoryConfigRepository configRepository;
     private final ProfessionalTaxSlabRepository ptSlabRepository;
     private final TdsTaxSlabRepository tdsSlabRepository;
+    private final StringRedisTemplate redisTemplate;
+    private final ObjectMapper objectMapper;
+
+    // Fast L1 in-memory cache + fallback when Redis is offline
+    private final Map<String, StatutoryConfig> localStatutoryCache = new ConcurrentHashMap<>();
+    private final Map<String, List<ProfessionalTaxSlab>> localPtCache = new ConcurrentHashMap<>();
+    private final Map<String, List<TdsTaxSlab>> localTdsCache = new ConcurrentHashMap<>();
 
     @Autowired
     public StatutoryConfigService(
             StatutoryConfigRepository configRepository,
             ProfessionalTaxSlabRepository ptSlabRepository,
-            TdsTaxSlabRepository tdsSlabRepository
+            TdsTaxSlabRepository tdsSlabRepository,
+            @Autowired(required = false) StringRedisTemplate redisTemplate
     ) {
         this.configRepository = configRepository;
         this.ptSlabRepository = ptSlabRepository;
         this.tdsSlabRepository = tdsSlabRepository;
+        this.redisTemplate = redisTemplate;
+        this.objectMapper = new ObjectMapper()
+                .findAndRegisterModules()
+                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
     public StatutoryConfigService(
             StatutoryConfigRepository configRepository,
             ProfessionalTaxSlabRepository ptSlabRepository
     ) {
-        this(configRepository, ptSlabRepository, null);
+        this(configRepository, ptSlabRepository, null, null);
     }
 
     public StatutoryConfig getActiveConfig(LocalDate asOfDate) {
-        return configRepository.findEffectiveConfig(asOfDate != null ? asOfDate : LocalDate.now())
+        LocalDate target = (asOfDate != null) ? asOfDate : LocalDate.now();
+        String cacheKey = CACHE_PREFIX + "statutory:" + target;
+
+        StatutoryConfig l1 = localStatutoryCache.get(cacheKey);
+        if (l1 != null) {
+            return l1;
+        }
+
+        StatutoryConfig fromRedis = readFromRedis(cacheKey, StatutoryConfig.class);
+        if (fromRedis != null) {
+            localStatutoryCache.put(cacheKey, fromRedis);
+            return fromRedis;
+        }
+
+        StatutoryConfig resolved = configRepository.findEffectiveConfig(target)
                 .orElseGet(() -> {
                     StatutoryConfig defaults = new StatutoryConfig();
                     defaults.setPfPercent(new BigDecimal("12.00"));
@@ -51,6 +88,33 @@ public class StatutoryConfigService {
                     defaults.setActive(true);
                     return defaults;
                 });
+
+        localStatutoryCache.put(cacheKey, resolved);
+        writeToRedis(cacheKey, resolved);
+        return resolved;
+    }
+
+    public List<ProfessionalTaxSlab> getEffectivePtSlabs(String state, LocalDate asOfDate) {
+        String effectiveState = (state == null || state.isBlank()) ? "Telangana" : state.trim();
+        LocalDate target = (asOfDate != null) ? asOfDate : LocalDate.now();
+        String cacheKey = CACHE_PREFIX + "pt:" + effectiveState.toLowerCase(Locale.ROOT) + ":" + target;
+
+        List<ProfessionalTaxSlab> l1 = localPtCache.get(cacheKey);
+        if (l1 != null) {
+            return l1;
+        }
+
+        List<ProfessionalTaxSlab> fromRedis = readListFromRedis(cacheKey, new TypeReference<>() {});
+        if (fromRedis != null) {
+            localPtCache.put(cacheKey, fromRedis);
+            return fromRedis;
+        }
+
+        List<ProfessionalTaxSlab> dbSlabs = ptSlabRepository.findEffectiveSlabs(effectiveState, target);
+        List<ProfessionalTaxSlab> safeList = (dbSlabs != null) ? dbSlabs : List.of();
+        localPtCache.put(cacheKey, safeList);
+        writeToRedis(cacheKey, safeList);
+        return safeList;
     }
 
     @Transactional
@@ -67,7 +131,9 @@ public class StatutoryConfigService {
         validateNonNegative(incoming.getEsiGrossThreshold(), "esiGrossThreshold");
 
         incoming.setActive(true);
-        return configRepository.save(incoming);
+        StatutoryConfig saved = configRepository.save(incoming);
+        evictTaxCaches();
+        return saved;
     }
 
     public List<ProfessionalTaxSlab> getSlabsByState(String state) {
@@ -83,7 +149,9 @@ public class StatutoryConfigService {
         }
         validateSlabFields(slab);
         validateNoOverlap(slab);
-        return ptSlabRepository.save(slab);
+        ProfessionalTaxSlab saved = ptSlabRepository.save(slab);
+        evictTaxCaches();
+        return saved;
     }
 
     @Transactional
@@ -96,12 +164,15 @@ public class StatutoryConfigService {
         }
         validateSlabFields(updated);
         validateNoOverlap(updated);
-        return ptSlabRepository.save(updated);
+        ProfessionalTaxSlab saved = ptSlabRepository.save(updated);
+        evictTaxCaches();
+        return saved;
     }
 
     @Transactional
     public void deleteSlab(Long id) {
         ptSlabRepository.deleteById(id);
+        evictTaxCaches();
     }
 
     public List<TdsTaxSlab> getEffectiveTdsSlabs(String regime, LocalDate asOfDate) {
@@ -110,7 +181,24 @@ public class StatutoryConfigService {
         }
         String resolvedRegime = (regime == null || regime.isBlank()) ? "NEW_REGIME" : regime;
         LocalDate targetDate = (asOfDate != null) ? asOfDate : LocalDate.now();
-        return tdsSlabRepository.findEffectiveSlabs(resolvedRegime, targetDate);
+        String cacheKey = CACHE_PREFIX + "tds:" + resolvedRegime.toUpperCase(Locale.ROOT) + ":" + targetDate;
+
+        List<TdsTaxSlab> l1 = localTdsCache.get(cacheKey);
+        if (l1 != null) {
+            return l1;
+        }
+
+        List<TdsTaxSlab> fromRedis = readListFromRedis(cacheKey, new TypeReference<>() {});
+        if (fromRedis != null) {
+            localTdsCache.put(cacheKey, fromRedis);
+            return fromRedis;
+        }
+
+        List<TdsTaxSlab> slabs = tdsSlabRepository.findEffectiveSlabs(resolvedRegime, targetDate);
+        List<TdsTaxSlab> safeList = (slabs != null) ? slabs : List.of();
+        localTdsCache.put(cacheKey, safeList);
+        writeToRedis(cacheKey, safeList);
+        return safeList;
     }
 
     @Transactional
@@ -124,7 +212,54 @@ public class StatutoryConfigService {
         validateNonNegative(slab.getMinAnnualIncome(), "minAnnualIncome");
         validateNonNegative(slab.getMaxAnnualIncome(), "maxAnnualIncome");
         validateNonNegative(slab.getTaxRatePercent(), "taxRatePercent");
-        return tdsSlabRepository.save(slab);
+        TdsTaxSlab saved = tdsSlabRepository.save(slab);
+        evictTaxCaches();
+        return saved;
+    }
+
+    public void evictTaxCaches() {
+        localStatutoryCache.clear();
+        localPtCache.clear();
+        localTdsCache.clear();
+        if (redisTemplate != null) {
+            try {
+                var keys = redisTemplate.keys(CACHE_PREFIX + "*");
+                if (keys != null && !keys.isEmpty()) {
+                    redisTemplate.delete(keys);
+                }
+            } catch (Exception ignored) {
+                // Safe no-op when Redis is unavailable locally
+            }
+        }
+    }
+
+    private <T> T readFromRedis(String key, Class<T> type) {
+        if (redisTemplate == null) return null;
+        try {
+            String json = redisTemplate.opsForValue().get(key);
+            return (json != null) ? objectMapper.readValue(json, type) : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private <T> List<T> readListFromRedis(String key, TypeReference<List<T>> typeRef) {
+        if (redisTemplate == null) return null;
+        try {
+            String json = redisTemplate.opsForValue().get(key);
+            return (json != null) ? objectMapper.readValue(json, typeRef) : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void writeToRedis(String key, Object value) {
+        if (redisTemplate == null || value == null) return;
+        try {
+            redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(value), TAX_CACHE_TTL);
+        } catch (Exception ignored) {
+            // Safe fallback when Redis is unavailable locally
+        }
     }
 
     private void validateNonNegative(BigDecimal value, String fieldName) {
@@ -151,7 +286,6 @@ public class StatutoryConfigService {
         }
     }
 
-    // N-35: Overlap check considers BOTH effective date range and salary range
     private void validateNoOverlap(ProfessionalTaxSlab candidate) {
         List<ProfessionalTaxSlab> existingSlabs =
                 ptSlabRepository.findByStateIgnoreCaseOrderByMinSalaryAsc(candidate.getState());
