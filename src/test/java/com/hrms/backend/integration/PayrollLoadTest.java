@@ -1,4 +1,3 @@
-
 package com.hrms.backend.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -17,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Organization;
@@ -55,6 +55,9 @@ class PayrollLoadTest {
 
     @Autowired
     private PayrollRepository payrollRepository;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @Test
     void testPayrollProcessingFor500Employees() throws Exception {
@@ -138,15 +141,19 @@ class PayrollLoadTest {
         long memoryAfter =
                 runtime.totalMemory() - runtime.freeMemory();
 
-        // 7. Verify generated payroll records
-        List<Payroll> payrolls =
-                payrollRepository.findByPayrollMonth("2026-11");
+        // 7. Verify generated payroll records inside a transaction so LAZY items initialize
+        Integer processedCount = transactionTemplate.execute(status -> {
+            List<Payroll> payrolls =
+                    payrollRepository.findByPayrollMonth("2026-11");
 
-        assertEquals(EMPLOYEE_COUNT, payrolls.size());
+            assertEquals(EMPLOYEE_COUNT, payrolls.size());
 
-        for (Payroll payroll : payrolls) {
-            assertFalse(payroll.getItems().isEmpty());
-        }
+            for (Payroll payroll : payrolls) {
+                assertFalse(payroll.getItems().isEmpty());
+            }
+
+            return payrolls.size();
+        });
 
         // 8. Print performance results
         double executionTimeSeconds =
@@ -156,7 +163,7 @@ class PayrollLoadTest {
                 (memoryAfter - memoryBefore) / (1024.0 * 1024.0);
 
         System.out.println("========== V-30 LOAD TEST RESULTS ==========");
-        System.out.println("Employees processed: " + payrolls.size());
+        System.out.println("Employees processed: " + processedCount);
         System.out.println(
                 "Execution time: " + executionTimeSeconds + " seconds"
         );

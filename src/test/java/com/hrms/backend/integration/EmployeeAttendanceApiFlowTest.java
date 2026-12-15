@@ -138,11 +138,19 @@ class EmployeeAttendanceApiFlowTest {
 
         assertEquals(200, post("/api/v1/employees/" + empId + "/assign-shift", hrToken, Map.of("shiftId", shiftId)).statusCode());
 
+        // Ensure password is set if POST /api/v1/employees overwrote/created the linked User password
+        userRepository.findByEmail(EMP_EMAIL).ifPresent(u -> {
+            u.setPassword(passwordEncoder.encode(EMP_PASS));
+            userRepository.save(u);
+        });
+
         // Login as EMPLOYEE & run check-in -> duplicate check-in (400) -> check-out -> history
-        String empToken = objectMapper.readTree(post("/api/v1/auth/login", null, Map.of(
+        HttpResponse<String> empLoginRes = post("/api/v1/auth/login", null, Map.of(
                 "email", EMP_EMAIL,
                 "password", EMP_PASS
-        )).body()).get("token").asString();
+        ));
+        assertEquals(200, empLoginRes.statusCode(), "Employee login failed: " + empLoginRes.body());
+        String empToken = objectMapper.readTree(empLoginRes.body()).get("token").asString();
 
         assertEquals(403, get("/api/v1/employees", empToken).statusCode());
         assertEquals(200, get("/api/v1/employees/me", empToken).statusCode());

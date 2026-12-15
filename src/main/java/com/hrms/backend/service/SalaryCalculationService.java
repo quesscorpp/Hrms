@@ -174,25 +174,27 @@ public class SalaryCalculationService {
 
         String effectiveState = (state == null || state.isBlank()) ? "Telangana" : state.trim();
 
-        if (ptSlabRepository != null) {
-            List<ProfessionalTaxSlab> dbSlabs =
-                    ptSlabRepository.findEffectiveSlabs(effectiveState, LocalDate.now());
+        List<ProfessionalTaxSlab> dbSlabs = null;
+        if (statutoryConfigService != null) {
+            dbSlabs = statutoryConfigService.getEffectivePtSlabs(effectiveState, LocalDate.now());
+        } else if (ptSlabRepository != null) {
+            dbSlabs = ptSlabRepository.findEffectiveSlabs(effectiveState, LocalDate.now());
+        }
 
-            if (dbSlabs != null && !dbSlabs.isEmpty()) {
-                BigDecimal grossBd = BigDecimal.valueOf(grossSalary);
+        if (dbSlabs != null && !dbSlabs.isEmpty()) {
+            BigDecimal grossBd = BigDecimal.valueOf(grossSalary);
 
-                for (ProfessionalTaxSlab slab : dbSlabs) {
-                    boolean aboveMin = grossBd.compareTo(slab.getMinSalary()) >= 0;
-                    boolean belowMax = slab.getMaxSalary() == null
-                            || grossBd.compareTo(slab.getMaxSalary()) <= 0;
+            for (ProfessionalTaxSlab slab : dbSlabs) {
+                boolean aboveMin = grossBd.compareTo(slab.getMinSalary()) >= 0;
+                boolean belowMax = slab.getMaxSalary() == null
+                        || grossBd.compareTo(slab.getMaxSalary()) <= 0;
 
-                    if (aboveMin && belowMax) {
-                        return round2(slab.getMonthlyTax().doubleValue());
-                    }
+                if (aboveMin && belowMax) {
+                    return round2(slab.getMonthlyTax().doubleValue());
                 }
-
-                return 0.0;
             }
+
+            return 0.0;
         }
 
         String normalizedState = effectiveState.toUpperCase();
@@ -545,7 +547,8 @@ public class SalaryCalculationService {
                 state
         );
     }
- // Task N-04: Paid OT requires manager-approved OT hours; unapproved hours earn 0.00 paid OT (logged as Comp-Off)
+
+    // Task N-04: Paid OT requires manager-approved OT hours; unapproved hours earn 0.00 paid OT (logged as Comp-Off)
     public double calculateApprovedOvertimePay(double monthlyBasicSalary,
                                                int totalWorkingDays,
                                                BigDecimal approvedOvertimeHours,

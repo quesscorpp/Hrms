@@ -166,6 +166,18 @@ public class PayrollProcessingService {
                         .add(rev);
             }
 
+            // Batch-fetch all APPROVED OT requests for the month in a single query (eliminates N+1 per employee)
+            Map<Long, Double> approvedOtHoursByEmployee = new HashMap<>();
+            for (OtRequest ot : otRequestRepository.findByStatusAndOtDateBetween("APPROVED", startOfMonth, endOfMonth)) {
+                if (ot.getEmployee() != null && ot.getEmployee().getId() != null && ot.getOtHours() != null) {
+                    approvedOtHoursByEmployee.merge(
+                            ot.getEmployee().getId(),
+                            ot.getOtHours().doubleValue(),
+                            Double::sum
+                    );
+                }
+            }
+
             List<Payroll> payrollHeaders = new ArrayList<>(employees.size());
             List<BreakdownEntry> breakdowns = new ArrayList<>(employees.size());
             List<PayrollErrorItem> errors = new ArrayList<>();
@@ -218,13 +230,7 @@ public class PayrollProcessingService {
                 double arrears = arrearsAmount.setScale(2, RoundingMode.HALF_UP).doubleValue();
 
                 // Only APPROVED OT requests contribute to OT pay; PENDING/REJECTED yield 0 hours ($0 OT pay)
-                double approvedOtHours = otRequestRepository
-                        .findByEmployee_IdAndStatusAndOtDateBetween(emp.getId(), "APPROVED", startOfMonth, endOfMonth)
-                        .stream()
-                        .map(OtRequest::getOtHours)
-                        .filter(Objects::nonNull)
-                        .mapToDouble(BigDecimal::doubleValue)
-                        .sum();
+                double approvedOtHours = approvedOtHoursByEmployee.getOrDefault(emp.getId(), 0.0);
 
                 Map<String, Object> calc;
                 if (matchedStructure != null && matchedStructure.getComponents() != null
