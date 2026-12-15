@@ -42,16 +42,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check the web API address is set
-        if: matrix.name == 'web'
-        env:
-          API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
-        run: |
-          if [ -z "$API_URL" ]; then
-            echo "Set the GitHub environment variable NEXT_PUBLIC_API_URL (staging) first."
-            exit 1
-          fi
-
       - name: Work out the image tag
         run: echo "TAG=${GITHUB_SHA::7}-${{ github.run_number }}" >> "$GITHUB_ENV"
 
@@ -80,7 +70,7 @@ jobs:
           push: true
           provenance: false
           tags: ${{ env.ECR_REGISTRY }}/${{ matrix.repo }}:${{ env.TAG }}
-          build-args: ${{ matrix.name == 'web' && format('NEXT_PUBLIC_API_URL={0}', vars.NEXT_PUBLIC_API_URL) || '' }}
+          build-args: ${{ matrix.name == 'web' && 'NEXT_PUBLIC_API_URL=' || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
