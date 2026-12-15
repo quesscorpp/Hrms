@@ -18,6 +18,8 @@ public interface OtRequestRepository extends JpaRepository<OtRequest, Long> {
 
     List<OtRequest> findByEmployee_IdOrderByOtDateDesc(Long employeeId);
 
+    List<OtRequest> findByStatusAndOtDateBetween(String status, LocalDate start, LocalDate end);
+
     List<OtRequest> findByStatusOrderByCreatedAtDesc(String status);
 
     List<OtRequest> findByStatusIgnoreCaseOrderByCreatedAtDesc(String status);
