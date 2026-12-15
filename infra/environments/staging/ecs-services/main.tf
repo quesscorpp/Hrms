@@ -60,6 +60,9 @@ locals {
     AWS_SES_SENDER_EMAIL          = var.ses_sender_email
     APP_OTP_EMAIL_MODE            = var.otp_email_mode
     SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
+    # Swagger and api docs off (Naresh, 15 Dec). Applies to the api and the worker.
+    SPRINGDOC_API_DOCS_ENABLED   = "false"
+    SPRINGDOC_SWAGGER_UI_ENABLED = "false"
   }
 
   # Secret ARNs only, never values. Sentry is added when its secret exists.
