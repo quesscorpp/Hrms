@@ -1,4 +1,4 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"; // backend runs on 8080 (was 8081)
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080"; // backend runs on 8080 (was 8081)
 
 const getToken = () =>
   typeof window !== "undefined" ? localStorage.getItem("token") : null;
