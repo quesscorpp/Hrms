@@ -19,6 +19,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -31,6 +32,9 @@ public class SecurityConfig {
 
     @Value("${cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
     private String allowedOrigins;
+
+    @Value("${app.public-base-url:}")
+    private String publicBaseUrl;
 
     @Autowired
     public SecurityConfig(JwtRequestFilter jwtRequestFilter, ApiRateLimitFilter apiRateLimitFilter) {
@@ -134,10 +138,18 @@ public class SecurityConfig {
 
     @Bean
     CorsConfigurationSource corsConfigurationSource() {
-        List<String> origins = Arrays.stream(allowedOrigins.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
+        List<String> origins = new ArrayList<>(
+                Arrays.stream(allowedOrigins.split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList()
+        );
+        if (publicBaseUrl != null && !publicBaseUrl.isBlank()) {
+            String normalized = publicBaseUrl.trim().replaceAll("/+$", "");
+            if (!origins.contains(normalized)) {
+                origins.add(normalized);
+            }
+        }
 
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins(origins);

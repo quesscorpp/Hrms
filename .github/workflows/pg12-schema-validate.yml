@@ -1,0 +1,74 @@
+name: PostgreSQL 12.22 Schema Validation
+
+on:
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  pg12-schema-validate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:12.22
+        env:
+          POSTGRES_DB: hrms_empty
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Build backend jar
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -DskipTests package
+
+      - name: Run Flyway + Hibernate ddl-auto=validate against empty PostgreSQL 12.22
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/hrms_empty
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          FLYWAY_ENABLED: "true"
+          QUEUE_WORKER_ENABLED: "false"
+          APP_FAIL_FAST: "false"
+          JWT_SECRET: ci-pg12-schema-validation-secret-key-32bytes
+        run: |
+          JAR_FILE=$(ls target/*.jar | grep -v original | head -n 1)
+          timeout 90s java -jar "$JAR_FILE" \
+            --server.port=8080 \
+            --spring.jpa.hibernate.ddl-auto=validate \
+            > boot.log 2>&1 &
+          APP_PID=$!
+
+          for i in $(seq 1 60); do
+            if grep -q "Started BackendApplication" boot.log; then
+              echo "=== SUCCESS: Flyway + Hibernate ddl-auto=validate passed on PostgreSQL 12.22 ==="
+              grep -E "Flyway|Migrating schema|Successfully applied|Database version|Initialized JPA|Started BackendApplication" boot.log
+              kill $APP_PID || true
+              exit 0
+            fi
+            if grep -q "Application run failed" boot.log; then
+              echo "=== FAILED: Application failed to start on PostgreSQL 12.22 ==="
+              cat boot.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          echo "=== TIMEOUT waiting for BackendApplication to start ==="
+          cat boot.log
+          kill $APP_PID || true
+          exit 1
