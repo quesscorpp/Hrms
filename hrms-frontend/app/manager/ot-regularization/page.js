@@ -25,7 +25,7 @@ const TABS = {
     approve: approveOvertime,
     reject: rejectOvertime,
     bulk: bulkOvertime,
-    detail: (r) => `${r.date || r.otDate || "-"} - ${r.hours ?? r.requestedHours ?? "?"} h - ${r.reason || ""}`,
+    detail: (r) => `${r.date || r.otDate || "-"} - ${r.hours ?? r.otHours ?? r.requestedHours ?? "?"} h - ${r.reason || ""}`,
   },
   regularization: {
     label: "Missed punch",
@@ -33,13 +33,13 @@ const TABS = {
     approve: approveRegularization,
     reject: rejectRegularization,
     bulk: bulkRegularization,
-    detail: (r) => `${r.date || r.attendanceDate || "-"} - ${r.missedType || ""} at ${r.requestedTime || "-"} - ${r.reason || ""}`,
+    detail: (r) => `${r.date || r.attendanceDate || "-"} - ${r.missedType || ""} ${r.requestedCheckIn || "-"} to ${r.requestedCheckOut || "-"} - ${r.reason || ""}`,
   },
   hr: {
     label: "Awaiting HR",
     hrOnly: true,
     load: () => getRegularizationsByStatus("MANAGER_APPROVED"),
-    detail: (r) => `${r.date || r.attendanceDate || "-"} - ${r.missedType || ""} at ${r.requestedTime || "-"} - ${r.reason || ""}`,
+    detail: (r) => `${r.date || r.attendanceDate || "-"} - ${r.missedType || ""} ${r.requestedCheckIn || "-"} to ${r.requestedCheckOut || "-"} - ${r.reason || ""}`,
   },
 };
 

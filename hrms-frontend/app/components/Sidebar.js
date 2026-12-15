@@ -35,6 +35,8 @@ import {
   Laptop,
   MapPin,
   Timer,
+  PackageCheck,
+  DoorOpen,
 } from "lucide-react";
 import { logoutUser } from "../../services/authService";
 import { getPendingCount } from "../../services/documentService";
@@ -107,6 +109,10 @@ export default function Sidebar() {
     { name: "My Attendance", href: "/my-attendance", icon: CalendarClock, roles: ["MANAGER", "EMPLOYEE"] },
     { name: "Leave", href: "/leave", icon: UserCheck, roles: ["SUPER_ADMIN", "HR_ADMIN", "MANAGER", "EMPLOYEE"] },
     { name: "My Payslips", href: "/payslips", icon: FileText, roles: ALL },
+    { name: "My Requests", href: "/my-requests", icon: Timer, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
+    { name: "My Assets", href: "/my-assets", icon: PackageCheck, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
+    { name: "My Expenses", href: "/my-expenses", icon: Receipt, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
+    { name: "My Offboarding", href: "/my-offboarding", icon: DoorOpen, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
     { name: "Holidays", href: "/holidays", icon: PartyPopper, roles: ALL },
     { name: "My Profile", href: "/profile", icon: UserCircle, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN"] },
     { name: "Organization", href: "/organization", icon: Building2, roles: ["SUPER_ADMIN"] },
@@ -156,12 +162,14 @@ export default function Sidebar() {
       <button
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Open or close the menu"
+        aria-expanded={isOpen}
         className="fixed left-4 top-3 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-sky-500 text-white shadow-lg md:hidden"
       >
         {isOpen ? <X size={20} /> : <Menu size={20} />}
       </button>
 
       <aside
+        aria-label="Sidebar"
         className={`fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-white/10 bg-[#080d1a] text-slate-200 transition-all duration-300
           ${isOpen ? "w-64 translate-x-0" : "w-20 -translate-x-full md:translate-x-0"}
         `}
@@ -179,6 +187,7 @@ export default function Sidebar() {
 
           <button
             onClick={() => setIsOpen(!isOpen)}
+            aria-label={isOpen ? "Collapse the menu" : "Expand the menu"}
             className="ml-auto hidden rounded-full p-2 text-slate-400 transition hover:bg-white/10 hover:text-white md:block"
           >
             {isOpen ? <X size={18} /> : <Menu size={18} />}
@@ -193,7 +202,7 @@ export default function Sidebar() {
             </p>
           )}
 
-          <nav className="space-y-1">
+          <nav aria-label="Main menu" className="space-y-1">
             {visibleItems.map((item) => {
               const Icon = item.icon;
 
@@ -206,6 +215,7 @@ export default function Sidebar() {
                   key={item.name}
                   href={item.href}
                   onClick={closeOnMobile}
+                  aria-current={isActive ? "page" : undefined}
                   title={!isOpen ? item.name : undefined}
                   className={`relative flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition
                     ${
@@ -221,7 +231,7 @@ export default function Sidebar() {
 
                   {/* pending documents badge */}
                   {showBadge && isOpen && (
-                    <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    <span className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-semibold text-white" aria-label={`${pendingDocs} documents pending`}>
                       {pendingDocs > 99 ? "99+" : pendingDocs}
                     </span>
                   )}

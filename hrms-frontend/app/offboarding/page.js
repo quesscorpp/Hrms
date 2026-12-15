@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import MainLayout from "../components/MainLayout";
 import Alert from "../components/common/Alert";
-import { OFFBOARDING_LANES, getOffboarding, moveOffboarding } from "@/services/workflowService";
+import { OFFBOARDING_LANES, getEmployeeOptions, getOffboarding, moveOffboarding, startOffboarding } from "@/services/workflowService";
 import { useSession } from "@/services/features/utils/useSession";
 
 const ROLES = ["HR_ADMIN", "SUPER_ADMIN"];
@@ -19,6 +19,48 @@ export default function OffboardingPage() {
   const [error, setError] = useState("");
   const [overLane, setOverLane] = useState("");
   const dragging = useRef(false);
+  // "Start offboarding" form (HR picks an employee and the dates)
+  const [formOpen, setFormOpen] = useState(false);
+  const [employees, setEmployees] = useState([]);
+  const [form, setForm] = useState({ employeeId: "", resignationDate: "", lastWorkingDay: "", reason: "" });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const openForm = async () => {
+    setFormOpen(true);
+    setError("");
+    if (employees.length === 0) {
+      try {
+        setEmployees(await getEmployeeOptions());
+      } catch (e) {
+        setError(e.message);
+      }
+    }
+  };
+
+  const submitForm = async (e) => {
+    e.preventDefault();
+    setError("");
+    if (!form.employeeId || !form.resignationDate || !form.lastWorkingDay) return setError("Choose the employee and both dates.");
+    if (form.lastWorkingDay < form.resignationDate) return setError("Last working day cannot be before the resignation date.");
+    setSaving(true);
+    try {
+      await startOffboarding({
+        employeeId: Number(form.employeeId),
+        resignationDate: form.resignationDate,
+        lastWorkingDay: form.lastWorkingDay,
+        reason: form.reason.trim() || "Resignation",
+      });
+      setNotice("Offboarding started. The card is in HR clearance.");
+      setForm({ employeeId: "", resignationDate: "", lastWorkingDay: "", reason: "" });
+      setFormOpen(false);
+      await load();
+    } catch (err) {
+      setError(err.message); // e.g. 409 "An active offboarding workflow already exists"
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (dragging.current) return; // do not reload while a card is being dragged
@@ -65,6 +107,45 @@ export default function OffboardingPage() {
         Drag a card to the next clearance step. A card cannot be completed while blockers remain.
       </p>
       {error && <Alert type="error" message={error} onClose={() => setError("")} className="mb-4" />}
+      {notice && <Alert type="success" message={notice} onClose={() => setNotice("")} className="mb-4" />}
+
+      <div className="mb-4">
+        {!formOpen ? (
+          <button type="button" onClick={openForm} className="rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white">
+            Start offboarding
+          </button>
+        ) : (
+          <form onSubmit={submitForm} aria-label="Start offboarding" className="grid gap-3 rounded-2xl border border-white/10 bg-white/[.03] p-4 md:grid-cols-4">
+            <div className="md:col-span-2">
+              <label htmlFor="ob-emp" className="mb-1 block text-xs font-medium text-slate-300">Employee</label>
+              <select id="ob-emp" value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-100" required>
+                <option value="">Select employee</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {[emp.firstName, emp.lastName].filter(Boolean).join(" ") || emp.name || emp.email || `Employee #${emp.id}`} (#{emp.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="ob-res" className="mb-1 block text-xs font-medium text-slate-300">Resignation date</label>
+              <input id="ob-res" type="date" value={form.resignationDate} onChange={(e) => setForm({ ...form, resignationDate: e.target.value })} className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-100" required />
+            </div>
+            <div>
+              <label htmlFor="ob-last" className="mb-1 block text-xs font-medium text-slate-300">Last working day</label>
+              <input id="ob-last" type="date" value={form.lastWorkingDay} min={form.resignationDate || undefined} onChange={(e) => setForm({ ...form, lastWorkingDay: e.target.value })} className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-100" required />
+            </div>
+            <div className="md:col-span-3">
+              <label htmlFor="ob-reason" className="mb-1 block text-xs font-medium text-slate-300">Reason</label>
+              <input id="ob-reason" type="text" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Resignation" className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+            </div>
+            <div className="flex items-end gap-2">
+              <button type="submit" disabled={saving} className="rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Starting..." : "Start"}</button>
+              <button type="button" onClick={() => setFormOpen(false)} className="rounded-full bg-white/10 px-4 py-2 text-sm text-slate-200">Cancel</button>
+            </div>
+          </form>
+        )}
+      </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {OFFBOARDING_LANES.map((lane) => {
