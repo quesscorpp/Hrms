@@ -159,6 +159,144 @@ resource "aws_wafv2_web_acl" "this" {
     }
   }
 
+  # Rule 60: too many forgot-password requests from one visitor (Count mode first).
+  rule {
+    name     = "rate-forgot-password"
+    priority = 60
+
+    action {
+      dynamic "block" {
+        for_each = var.waf_mode == "block" ? [1] : []
+        content {}
+      }
+      dynamic "count" {
+        for_each = var.waf_mode == "count" ? [1] : []
+        content {}
+      }
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = var.forgot_password_rate_limit
+        aggregate_key_type = "IP"
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = var.forgot_password_path
+            positional_constraint = "STARTS_WITH"
+
+            field_to_match {
+              uri_path {}
+            }
+
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-forgot-password"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Rule 70: too many reset-password requests from one visitor (Count mode first).
+  rule {
+    name     = "rate-reset-password"
+    priority = 70
+
+    action {
+      dynamic "block" {
+        for_each = var.waf_mode == "block" ? [1] : []
+        content {}
+      }
+      dynamic "count" {
+        for_each = var.waf_mode == "count" ? [1] : []
+        content {}
+      }
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = var.reset_password_rate_limit
+        aggregate_key_type = "IP"
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = var.reset_password_path
+            positional_constraint = "STARTS_WITH"
+
+            field_to_match {
+              uri_path {}
+            }
+
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-reset-password"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Rule 80: too many payslip requests from one visitor (Count mode first).
+  rule {
+    name     = "rate-payslips"
+    priority = 80
+
+    action {
+      dynamic "block" {
+        for_each = var.waf_mode == "block" ? [1] : []
+        content {}
+      }
+      dynamic "count" {
+        for_each = var.waf_mode == "count" ? [1] : []
+        content {}
+      }
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = var.payslips_rate_limit
+        aggregate_key_type = "IP"
+
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = var.payslips_path
+            positional_constraint = "STARTS_WITH"
+
+            field_to_match {
+              uri_path {}
+            }
+
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-payslips"
+      sampled_requests_enabled   = true
+    }
+  }
+
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = local.name
