@@ -265,7 +265,7 @@ public class LeaveWorkflowController {
                 Set<Long> teamIds = getDirectReportEmployeeIds(auth);
                 results = results.stream()
                         .filter(lr -> lr.getEmployeeId() != null && teamIds.contains(lr.getEmployeeId()))
-                        .toList();
+                        .collect(Collectors.toList());
                 return ResponseEntity.ok(enrichLeaveList(results));
             }
             Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
@@ -275,7 +275,7 @@ public class LeaveWorkflowController {
             Long selfId = self.get().getId();
             results = results.stream()
                     .filter(lr -> selfId.equals(lr.getEmployeeId()))
-                    .toList();
+                    .collect(Collectors.toList());
         }
 
         return ResponseEntity.ok(enrichLeaveList(results));
@@ -293,19 +293,70 @@ public class LeaveWorkflowController {
         if (isHrOrSuperAdmin(auth)) {
             List<LeaveRequest> approvable = pending.stream()
                     .filter(lr -> selfEmployeeId == null || !selfEmployeeId.equals(lr.getEmployeeId()))
-                    .toList();
+                    .collect(Collectors.toList());
             return ResponseEntity.ok(enrichLeaveList(approvable));
         }
 
-        // MANAGER: only direct reports' leaves, excluding own leave and excluding any Manager/Admin leaves
         Set<Long> teamIds = getDirectReportEmployeeIds(auth);
         List<LeaveRequest> approvable = pending.stream()
                 .filter(lr -> lr.getEmployeeId() != null)
                 .filter(lr -> selfEmployeeId == null || !selfEmployeeId.equals(lr.getEmployeeId()))
                 .filter(lr -> teamIds.contains(lr.getEmployeeId()))
                 .filter(lr -> getTargetEmployeeRole(lr.getEmployeeId()).map(r -> !isManagerOrAdminRole(r)).orElse(true))
-                .toList();
+                .collect(Collectors.toList());
         return ResponseEntity.ok(enrichLeaveList(approvable));
+    }
+
+    @GetMapping("/team/approved")
+    public ResponseEntity<List> getTeamApprovedLeaves(
+            @RequestParam(required = false) Long managerId,
+            Authentication auth) {
+        if (!canApproveOrReject(auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
+        Set<Long> teamIds;
+        if (managerId != null && isHrOrSuperAdmin(auth)) {
+            Employee mgr = employeeRepository.findById(managerId).orElse(null);
+            if (mgr == null) {
+                return ResponseEntity.ok(List.of());
+            }
+            String mgrEmail = normalize(mgr.getEmail());
+            String mgrCode = normalize(mgr.getEmployeeCode());
+            String mgrFullName = normalize(ManagerController.resolveFullName(mgr));
+            teamIds = employeeRepository.findAll().stream()
+                    .filter(emp -> !emp.getId().equals(mgr.getId()))
+                    .filter(emp -> ManagerController.isDirectReport(emp, mgrEmail, mgrCode, mgrFullName))
+                    .map(Employee::getId)
+                    .collect(Collectors.toSet());
+        } else {
+            teamIds = getDirectReportEmployeeIds(auth);
+        }
+
+        if (teamIds.isEmpty()) {
+            return ResponseEntity.ok(List.of());
+        }
+
+        List<LeaveRequest> approved = leaveRequestRepository.findByStatusOrderByCreatedAtDesc("APPROVED")
+                .stream()
+                .filter(lr -> lr.getEmployeeId() != null && teamIds.contains(lr.getEmployeeId()))
+                .collect(Collectors.toList());
+
+        enrichLeaveList(approved);
+
+        List response = new ArrayList<>();
+        for (LeaveRequest lr : approved) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", lr.getId());
+            item.put("employeeId", lr.getEmployeeId());
+            item.put("employeeName", lr.getEmployeeName());
+            item.put("leaveType", lr.getLeaveType());
+            item.put("startDate", lr.getStartDate());
+            item.put("endDate", lr.getEndDate());
+            response.add(item);
+        }
+
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/{id}/attachment")

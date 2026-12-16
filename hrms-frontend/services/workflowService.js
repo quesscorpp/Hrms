@@ -65,6 +65,15 @@ export const getGeofence = () => request(ENDPOINTS.geofence);
 export const saveGeofence = (data) => request(ENDPOINTS.geofence, { method: "PUT", body: JSON.stringify(data) });
 
 // ---------- Overtime + Missed-punch regularization (S-04) ----------
+// employee side: submit + list own requests (fields confirmed by backend: OtRequest / TimeRegularizationRequest)
+export const submitOvertime = (data) => post(ENDPOINTS.overtimeRequests, data); // { otDate, otHours, reason }
+export const submitRegularization = (data) => post(ENDPOINTS.regularizations, data); // { employeeId, attendanceDate, missedType, requestedCheckIn, requestedCheckOut, reason }
+export const getMyOvertime = async () => toList(await request(ENDPOINTS.overtimeRequests));
+export const getMyRegularizations = async () => toList(await request(ENDPOINTS.regularizations));
+// HR: start an offboarding (the card then appears on the Kanban board)
+export const startOffboarding = (data) => post(ENDPOINTS.offboarding, data); // { employeeId, resignationDate, lastWorkingDay, reason }
+export const getEmployeeOptions = async () => toList(await request("/api/v1/employees"));
+
 export const getPendingOvertime = async () => toList(await request(ENDPOINTS.overtimePending));
 export const getPendingRegularizations = async () => toList(await request(ENDPOINTS.regularizationsPending));
 export const getRegularizationsByStatus = async (status) =>
