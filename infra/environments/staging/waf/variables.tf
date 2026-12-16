@@ -1,7 +1,12 @@
 variable "aws_region" {
-  description = "WAF for CloudFront must live in us-east-1. Do not change this."
+  description = "Region of the provider, the web ACL and its log group. REGIONAL (ALB): ap-south-1. CLOUDFRONT: must be us-east-1."
   type        = string
-  default     = "us-east-1"
+  default     = "ap-south-1"
+
+  validation {
+    condition     = var.waf_scope != "CLOUDFRONT" || var.aws_region == "us-east-1"
+    error_message = "A CLOUDFRONT web ACL must be created in us-east-1."
+  }
 }
 
 variable "env" {
@@ -85,4 +90,27 @@ variable "payslips_rate_limit" {
   description = "Max payslip requests per visitor per 5 minutes. Praveen says 300 to 500; 400 chosen (15 Dec)."
   type        = number
   default     = 400
+}
+
+variable "waf_scope" {
+  description = "REGIONAL = attach to the ALB (ap-south-1). CLOUDFRONT = for CloudFront (us-east-1), only if the manager chooses CloudFront."
+  type        = string
+  default     = "REGIONAL"
+
+  validation {
+    condition     = contains(["REGIONAL", "CLOUDFRONT"], var.waf_scope)
+    error_message = "waf_scope must be REGIONAL or CLOUDFRONT."
+  }
+}
+
+variable "attach_to_alb" {
+  description = "true = attach the web ACL to the ALB. Keep false until the deploy is done."
+  type        = bool
+  default     = false
+}
+
+variable "alb_name" {
+  description = "Name of the ALB the web ACL is attached to."
+  type        = string
+  default     = "hrms-staging-alb"
 }

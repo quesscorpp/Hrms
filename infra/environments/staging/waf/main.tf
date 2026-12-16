@@ -26,8 +26,8 @@ locals {
 
 resource "aws_wafv2_web_acl" "this" {
   name        = local.name
-  description = "HRMS ${var.env} web firewall for CloudFront"
-  scope       = "CLOUDFRONT"
+  description = "HRMS ${var.env} web firewall ${var.waf_scope}"
+  scope       = var.waf_scope
 
   default_action {
     allow {}
@@ -304,9 +304,9 @@ resource "aws_wafv2_web_acl" "this" {
   }
 }
 
-# The WAF log. The name must start with aws-waf-logs- and the group must be in us-east-1.
-# It is not encrypted with KMS: the Mumbai logs key cannot encrypt a us-east-1 log group.
-# Decision pending with the PM.
+# The WAF log. The name must start with aws-waf-logs- and the group must be in the same region as the web ACL.
+# It is not encrypted with KMS for staging (PM allowed it). Hemant (H-4) checks if the Mumbai logs key can be used.
+# Changing scope or region needs a destroy first (see the runbook).
 resource "aws_cloudwatch_log_group" "waf" {
   name              = "aws-waf-logs-hrms-${var.env}"
   retention_in_days = var.log_retention_days
@@ -362,3 +362,21 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
   depends_on = [aws_cloudwatch_log_resource_policy.waf]
 }
 
+# Attach the REGIONAL web ACL to the ALB. Off by default; switch on after the deploy.
+data "aws_lb" "alb" {
+  count = var.attach_to_alb ? 1 : 0
+  name  = var.alb_name
+}
+
+resource "aws_wafv2_web_acl_association" "alb" {
+  count        = var.attach_to_alb ? 1 : 0
+  resource_arn = data.aws_lb.alb[0].arn
+  web_acl_arn  = aws_wafv2_web_acl.this.arn
+
+  lifecycle {
+    precondition {
+      condition     = var.waf_scope == "REGIONAL"
+      error_message = "Only a REGIONAL web ACL can be attached to an ALB."
+    }
+  }
+}
