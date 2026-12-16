@@ -67,7 +67,8 @@ public class DocumentController {
         doc.setFileName(file.getOriginalFilename());
         doc.setFileType(file.getContentType());
         doc.setFileUrl(fileUrl);
-        doc.setStatus("PENDING");
+        doc.setStatus("MALWARE_SCANNING");
+        doc.setScanStatus("SCANNING");
 
         Document saved = documentRepository.save(doc);
 
@@ -105,6 +106,14 @@ public class DocumentController {
     public ResponseEntity<Document> verifyDocument(@PathVariable Long id) {
         Document doc = documentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found"));
+        if ("MALWARE_SCANNING".equalsIgnoreCase(doc.getStatus())
+                || "SCANNING".equalsIgnoreCase(doc.getScanStatus())) {
+            throw new IllegalArgumentException("Document is still being scanned for malware and cannot be verified yet");
+        }
+        if ("QUARANTINED".equalsIgnoreCase(doc.getStatus())
+                || "INFECTED".equalsIgnoreCase(doc.getScanStatus())) {
+            throw new IllegalArgumentException("Quarantined document cannot be verified");
+        }
         doc.setStatus("VERIFIED");
         doc.setRemarks(null);
         doc.setReviewedOn(LocalDateTime.now());

@@ -18,8 +18,12 @@ public class Document {
     private String fileName;
     private String fileType;
     private String fileUrl;
-    
-    private String status = "PENDING"; 
+
+    private String status = "PENDING";
+    @Column(name = "scan_status")
+    private String scanStatus = "SCANNING";
+    @Column(name = "scan_remarks")
+    private String scanRemarks;
     private String remarks;
     private LocalDateTime reviewedOn;
     private LocalDateTime uploadedOn = LocalDateTime.now();
@@ -42,6 +46,10 @@ public class Document {
     public void setFileUrl(String fileUrl) { this.fileUrl = fileUrl; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getScanStatus() { return scanStatus; }
+    public void setScanStatus(String scanStatus) { this.scanStatus = scanStatus; }
+    public String getScanRemarks() { return scanRemarks; }
+    public void setScanRemarks(String scanRemarks) { this.scanRemarks = scanRemarks; }
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
     public LocalDateTime getReviewedOn() { return reviewedOn; }

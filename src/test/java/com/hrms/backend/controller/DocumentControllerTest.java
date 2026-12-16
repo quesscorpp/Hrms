@@ -58,7 +58,8 @@ class DocumentControllerTest {
         ResponseEntity<Document> uploaded = controller.uploadDocument(
                 valid, "EMPLOYEE", "Varma", "v@hrms.test", "PAN");
         assertEquals(HttpStatus.OK, uploaded.getStatusCode());
-        assertEquals("PENDING", uploaded.getBody().getStatus());
+        assertEquals("MALWARE_SCANNING", uploaded.getBody().getStatus());
+        assertEquals("SCANNING", uploaded.getBody().getScanStatus());
         verify(eventPublisher).publishEvent(any(DocumentUploadedEvent.class));
 
         when(documentRepository.findAll()).thenReturn(List.of(uploaded.getBody()));
@@ -66,16 +67,28 @@ class DocumentControllerTest {
 
         Document doc = uploaded.getBody();
         when(documentRepository.findById(15L)).thenReturn(Optional.of(doc));
+
+        // Cannot verify while scan is in progress
+        assertThrows(IllegalArgumentException.class, () -> controller.verifyDocument(15L));
+
         when(s3Service.generatePresignedUrl("/uploads/documents/pan.pdf")).thenReturn("https://signed/pan.pdf");
         ResponseEntity<?> urlRes = controller.getDocumentFileUrl(15L);
         assertEquals(HttpStatus.OK, urlRes.getStatusCode());
         assertEquals("https://signed/pan.pdf", ((Map<?, ?>) urlRes.getBody()).get("url"));
 
+        // Quarantined doc blocks download (423) and HR verification
         doc.setStatus("QUARANTINED");
+        doc.setScanStatus("INFECTED");
         assertEquals(423, controller.getDocumentFileUrl(15L).getStatusCode().value());
+        assertThrows(IllegalArgumentException.class, () -> controller.verifyDocument(15L));
+
+        // Clean scan moves document to PENDING -> HR can verify, reject, or request reupload
+        doc.setStatus("PENDING");
+        doc.setScanStatus("CLEAN");
 
         ResponseEntity<Document> verified = controller.verifyDocument(15L);
         assertEquals("VERIFIED", verified.getBody().getStatus());
+        assertNotNull(verified.getBody().getReviewedOn());
 
         ResponseEntity<Document> rejected = controller.rejectDocument(15L, Map.of("reason", "Blurry"));
         assertEquals("REJECTED", rejected.getBody().getStatus());
@@ -83,5 +96,6 @@ class DocumentControllerTest {
 
         ResponseEntity<Document> reupload = controller.requestReupload(15L, Map.of("note", "Upload clear copy"));
         assertEquals("REUPLOAD_REQUESTED", reupload.getBody().getStatus());
+        assertEquals("Upload clear copy", reupload.getBody().getRemarks());
     }
 }
