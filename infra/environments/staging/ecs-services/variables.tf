@@ -110,3 +110,21 @@ variable "otp_email_mode" {
   type        = string
   default     = "ses"
 }
+
+variable "api_task_role_arn" {
+  description = "Task role for the api service. Empty = use the shared task role from ecs-base (Julius J-6 creates the per-service roles)."
+  type        = string
+  default     = ""
+}
+
+variable "web_task_role_arn" {
+  description = "Task role for the web service. Empty = use the shared task role from ecs-base (Julius J-6 creates the per-service roles)."
+  type        = string
+  default     = ""
+}
+
+variable "worker_task_role_arn" {
+  description = "Task role for the worker service. Empty = use the shared task role from ecs-base (Julius J-6 creates the per-service roles)."
+  type        = string
+  default     = ""
+}

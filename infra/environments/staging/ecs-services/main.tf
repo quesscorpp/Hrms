@@ -86,7 +86,7 @@ module "api" {
   memory             = var.api_memory
   container_port     = 8080
   execution_role_arn = local.execution_role_arn
-  task_role_arn      = local.task_role_arn
+  task_role_arn      = var.api_task_role_arn != "" ? var.api_task_role_arn : local.task_role_arn
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.api_desired_count
@@ -110,7 +110,7 @@ module "web" {
   memory             = var.web_memory
   container_port     = 3000
   execution_role_arn = local.execution_role_arn
-  task_role_arn      = local.task_role_arn
+  task_role_arn      = var.web_task_role_arn != "" ? var.web_task_role_arn : local.task_role_arn
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.web_desired_count
@@ -133,7 +133,7 @@ module "worker" {
   cpu                = var.worker_cpu
   memory             = var.worker_memory
   execution_role_arn = local.execution_role_arn
-  task_role_arn      = local.task_role_arn
+  task_role_arn      = var.worker_task_role_arn != "" ? var.worker_task_role_arn : local.task_role_arn
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.worker_desired_count
