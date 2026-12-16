@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -84,6 +85,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
         return build(HttpStatus.METHOD_NOT_ALLOWED, "HTTP method " + ex.getMethod() + " is not supported here",
                 "METHOD_NOT_ALLOWED", Map.of());
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<?> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+        String contentType = ex.getContentType() != null ? ex.getContentType().toString() : "unknown";
+        return build(HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Content-Type '" + contentType + "' is not supported. Use 'application/json'.",
+                "UNSUPPORTED_MEDIA_TYPE", Map.of());
     }
 
     @ExceptionHandler(Exception.class)
