@@ -136,7 +136,8 @@ export default function OnboardingDocumentsPage() {
 
   const renderCard = (item) => {
     const docId = item.doc?.documentId;
-    const showHrActions = isHR && item.status === "PENDING";
+    // HR can review a PENDING document, and can still reject / ask re-upload for an already VERIFIED one
+    const showHrActions = isHR && (item.status === "PENDING" || item.status === "VERIFIED");
 
     return (
       <div key={item.type} className="rounded-xl border border-white/10 p-4">
@@ -204,11 +205,13 @@ export default function OnboardingDocumentsPage() {
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
+                {item.status === "PENDING" && (
                 <button disabled={busyId === docId}
                   onClick={() => sendVerification(item, "VERIFIED")}
                   className="rounded-lg bg-green-600 px-4 py-1.5 text-sm text-white hover:bg-green-700 disabled:opacity-60">
                   Verify
                 </button>
+                )}
                 <button disabled={busyId === docId}
                   onClick={() => { setRejectingId(docId); setReason(""); }}
                   className="rounded-lg bg-red-500/10 px-4 py-1.5 text-sm text-red-300 hover:bg-red-500/20">
