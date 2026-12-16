@@ -1,0 +1,10 @@
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS scan_status VARCHAR(50);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS scan_remarks TEXT;
+
+UPDATE documents
+SET scan_status = CASE
+    WHEN UPPER(status) = 'QUARANTINED' THEN 'INFECTED'
+    WHEN UPPER(status) = 'MALWARE_SCANNING' THEN 'SCANNING'
+    ELSE 'CLEAN'
+END
+WHERE scan_status IS NULL;
