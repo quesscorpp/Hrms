@@ -20,17 +20,6 @@ variable "docs_bucket" {
   default     = "quesscorp-hrms-docs-staging-056816919054"
 }
 
-# Placeholders until the ALB exists (R-06). A later apply creates a new task definition revision.
-variable "api_url" {
-  type    = string
-  default = "http://hrms-staging-alb-2144611442.ap-south-1.elb.amazonaws.com"
-}
-
-variable "web_url" {
-  type    = string
-  default = "http://hrms-staging-alb-2144611442.ap-south-1.elb.amazonaws.com"
-}
-
 # Never used for a real deploy. The deploy pipeline pushes the commit SHA.
 variable "image_tag" {
   type    = string

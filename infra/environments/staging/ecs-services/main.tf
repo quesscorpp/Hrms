@@ -47,6 +47,9 @@ locals {
   execution_role_arn = data.terraform_remote_state.ecs_base.outputs.execution_role_arn
   task_role_arn      = data.terraform_remote_state.ecs_base.outputs.task_role_arn
 
+  # The one public address of the app, read from the ALB stack. Never typed by hand.
+  public_base_url = "http://${data.terraform_remote_state.alb.outputs.alb_dns_name}"
+
   # Plain settings for the API (the app refuses to start on ECS without the first three)
   api_environment = {
     APP_STORAGE_TYPE              = "s3"
@@ -54,9 +57,7 @@ locals {
     AWS_REGION                    = var.aws_region
     SENTRY_ENVIRONMENT            = "staging"
     JAVA_TOOL_OPTIONS             = "-XX:MaxRAMPercentage=70"
-    APP_BASE_URL                  = var.api_url
-    APP_FRONTEND_URL              = var.web_url
-    CORS_ALLOWED_ORIGINS          = var.web_url
+    PUBLIC_BASE_URL               = local.public_base_url
     AWS_SES_SENDER_EMAIL          = var.ses_sender_email
     APP_OTP_EMAIL_MODE            = var.otp_email_mode
     SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
