@@ -91,7 +91,7 @@ variable "worker_desired_count" {
 variable "ses_sender_email" {
   description = "Verified SES sender (AWS_SES_SENDER_EMAIL)."
   type        = string
-  default     = "rahul.dev@qmail.quesscorp.com"
+  default     = "kovuru.hemanth.product@qmail.quesscorp.com"
 }
 
 variable "otp_email_mode" {
