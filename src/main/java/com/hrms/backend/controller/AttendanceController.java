@@ -31,10 +31,13 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -140,14 +143,45 @@ public class AttendanceController {
     public ResponseEntity<?> getTodayStatus(@PathVariable Long employeeId) {
         LocalDate today = LocalDate.now();
         Optional<Attendance> attOpt = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today);
+        String boundDeviceId = employeeRepository.findById(employeeId)
+                .map(Employee::getRegisteredDeviceId)
+                .orElse(null);
 
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("boundDeviceId", boundDeviceId);
 
         if (attOpt.isPresent()) {
             Attendance att = attOpt.get();
             Optional<AttendanceBreak> activeBreak = (attendanceBreakRepository != null && att.getId() != null)
                     ? attendanceBreakRepository.findFirstByAttendanceIdAndBreakEndIsNullOrderByBreakStartDesc(att.getId())
                     : Optional.empty();
+
+            List breaksList = new ArrayList();
+            if (att.getBreakStart() != null || att.getBreakEnd() != null) {
+                Map bItem = new LinkedHashMap();
+                bItem.put("start", att.getBreakStart() != null ? att.getBreakStart().toString() : null);
+                bItem.put("end", att.getBreakEnd() != null ? att.getBreakEnd().toString() : null);
+                breaksList.add(bItem);
+            }
+            if (activeBreak.isPresent()) {
+                AttendanceBreak ab = activeBreak.get();
+                String activeStartStr = ab.getBreakStart() != null ? ab.getBreakStart().toString() : null;
+                boolean alreadyAdded = false;
+                if (activeStartStr != null) {
+                    for (Object rawItem : breaksList) {
+                        if (rawItem instanceof Map m && activeStartStr.equals(m.get("start"))) {
+                            alreadyAdded = true;
+                            break;
+                        }
+                    }
+                }
+                if (!alreadyAdded) {
+                    Map bItem = new LinkedHashMap();
+                    bItem.put("start", activeStartStr);
+                    bItem.put("end", ab.getBreakEnd() != null ? ab.getBreakEnd().toString() : null);
+                    breaksList.add(bItem);
+                }
+            }
 
             int loggedBreakMinutes = att.getTotalBreakMinutes() != null ? att.getTotalBreakMinutes() : 0;
             long activeBreakSec = activeBreak
@@ -171,6 +205,7 @@ public class AttendanceController {
             body.put("lateMinutes", att.getLateMinutes() != null ? att.getLateMinutes() : 0L);
             body.put("onBreak", activeBreak.isPresent());
             body.put("currentBreakStart", activeBreak.map(b -> b.getBreakStart().toString()).orElse(null));
+            body.put("breaks", breaksList);
             body.put("totalBreakMinutes", loggedBreakMinutes);
             body.put("autoBreakDeducted", Boolean.TRUE.equals(att.getAutoBreakDeducted()));
             body.put("isRegularized", Boolean.TRUE.equals(att.getIsRegularized()));
@@ -184,6 +219,7 @@ public class AttendanceController {
             body.put("workingMinutes", 0L);
             body.put("onBreak", false);
             body.put("currentBreakStart", null);
+            body.put("breaks", List.of());
             body.put("totalBreakMinutes", 0);
             body.put("autoBreakDeducted", false);
             body.put("isRegularized", false);
@@ -211,8 +247,17 @@ public class AttendanceController {
                     .body(Map.of("message", "Already checked in today", "errors", Map.of()));
         }
 
+        String rawSelfie = payload.getSelfieImage() != null && !payload.getSelfieImage().isBlank()
+                ? payload.getSelfieImage().trim()
+                : payload.getLivenessSelfieUrl();
+
+        if (rawSelfie != null && !rawSelfie.isBlank() && isBase64Payload(rawSelfie) && !isValidBase64Jpeg(rawSelfie)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "Invalid selfie image: must be a valid base64 JPEG image", "errors", Map.of()));
+        }
+
         boolean livenessVerified = Boolean.TRUE.equals(payload.getLivenessVerified())
-                || (payload.getLivenessSelfieUrl() != null && !payload.getLivenessSelfieUrl().isBlank())
+                || (rawSelfie != null && !rawSelfie.isBlank())
                 || (payload.getOtp() != null && !payload.getOtp().isBlank());
 
         Long orgId = emp.getOrganization() != null ? emp.getOrganization().getId() : null;
@@ -245,7 +290,7 @@ public class AttendanceController {
         attendance.setWifiSsid(payload.getWifiSsid());
         attendance.setWifiBssid(payload.getWifiBssid());
         attendance.setDeviceId(payload.getDeviceId());
-        attendance.setLivenessSelfieUrl(payload.getLivenessSelfieUrl());
+        attendance.setLivenessSelfieUrl(rawSelfie);
         attendance.setLivenessVerified(livenessVerified);
 
         calculationService.calculateAttendanceMetrics(attendance, emp.getShift());
@@ -262,12 +307,33 @@ public class AttendanceController {
                 "message", "Clocked in successfully at " + now,
                 "checkInTime", now.toString(),
                 "status", saved.getStatus(),
-                "lateMinutes", saved.getLateMinutes() != null ? saved.getLateMinutes() : 0L
+                "lateMinutes", saved.getLateMinutes() != null ? saved.getLateMinutes() : 0L,
+                "boundDeviceId", emp.getRegisteredDeviceId() != null ? emp.getRegisteredDeviceId() : ""
+        ));
+    }
+
+    @Operation(summary = "HR / Admin reset of employee bound device")
+    @PostMapping("/device-reset/{employeeId}")
+    @PreAuthorize("hasAnyRole('HR_ADMIN', 'SUPER_ADMIN')")
+    public ResponseEntity<?> resetBoundDevice(@PathVariable Long employeeId) {
+        Employee emp = employeeRepository.findById(employeeId).orElse(null);
+        if (emp == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Employee not found for id: " + employeeId, "errors", Map.of()));
+        }
+
+        emp.setRegisteredDeviceId(null);
+        employeeRepository.save(emp);
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Bound device reset successfully for employeeId=" + employeeId,
+                "employeeId", employeeId,
+                "boundDeviceId", ""
         ));
     }
 
     @Operation(summary = "Start Break (N-03 / T-03)")
-    @PostMapping("/break-in")
+    @PostMapping({"/break/start", "/break-in"})
     public ResponseEntity<?> breakIn(@RequestBody(required = false) Map<String, Object> payload, Authentication auth) {
         Long employeeId = resolveEmployeeId(payload, auth);
         if (employeeId == null) {
@@ -309,7 +375,7 @@ public class AttendanceController {
         attendance.setBreakEnd(null);
         attendanceRepository.save(attendance);
 
-        Map<String, Object> resp = new LinkedHashMap<>();
+        var resp = new LinkedHashMap<String, Object>();
         resp.put("message", "Break started");
         resp.put("attendanceId", attendance.getId());
         resp.put("breakId", savedBreak.getId());
@@ -320,7 +386,7 @@ public class AttendanceController {
     }
 
     @Operation(summary = "End Break (N-03 / T-03)")
-    @PostMapping("/break-out")
+    @PostMapping({"/break/end", "/break-out"})
     public ResponseEntity<?> breakOut(@RequestBody(required = false) Map<String, Object> payload, Authentication auth) {
         Long employeeId = resolveEmployeeId(payload, auth);
         if (employeeId == null) {
@@ -329,12 +395,12 @@ public class AttendanceController {
 
         LocalDate today = LocalDate.now();
         Attendance attendance = attendanceRepository.findByEmployeeIdAndAttendanceDate(employeeId, today)
-                .orElseThrow(() -> new StrictWorkTimeException(HttpStatus.BAD_REQUEST, "NO_ACTIVE_BREAK",
+                .orElseThrow(() -> new StrictWorkTimeException(HttpStatus.CONFLICT, "NO_ACTIVE_BREAK",
                         "No active break found for today"));
 
         AttendanceBreak openBreak = attendanceBreakRepository != null
                 ? attendanceBreakRepository.findFirstByAttendanceIdAndBreakEndIsNullOrderByBreakStartDesc(attendance.getId())
-                        .orElseThrow(() -> new StrictWorkTimeException(HttpStatus.BAD_REQUEST, "NO_ACTIVE_BREAK",
+                        .orElseThrow(() -> new StrictWorkTimeException(HttpStatus.CONFLICT, "NO_ACTIVE_BREAK",
                                 "No active break in progress"))
                 : null;
 
@@ -353,7 +419,7 @@ public class AttendanceController {
         attendance.setAutoBreakDeducted(false);
         attendanceRepository.save(attendance);
 
-        Map<String, Object> resp = new LinkedHashMap<>();
+        var resp = new LinkedHashMap<String, Object>();
         resp.put("message", "Break ended");
         resp.put("attendanceId", attendance.getId());
         resp.put("breakId", openBreak != null ? openBreak.getId() : null);
@@ -415,7 +481,7 @@ public class AttendanceController {
 
         Attendance saved = attendanceRepository.save(attendance);
 
-        Map<String, Object> resp = new LinkedHashMap<>();
+        var resp = new LinkedHashMap<String, Object>();
         resp.put("message", "Clocked out successfully at " + now);
         resp.put("checkOutTime", now.toString());
         resp.put("workingMinutes", saved.getWorkingMinutes() != null ? saved.getWorkingMinutes() : 0L);
@@ -483,6 +549,28 @@ public class AttendanceController {
     public ResponseEntity<?> triggerDailyAggregationByPath(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(attendanceAggregationService.aggregateForDate(date));
+    }
+
+    private boolean isBase64Payload(String val) {
+        String clean = val.startsWith("data:") && val.contains(",")
+                ? val.substring(val.indexOf(',') + 1)
+                : val;
+        return clean.startsWith("/9j/") || clean.length() > 64;
+    }
+
+    private boolean isValidBase64Jpeg(String val) {
+        try {
+            String clean = val.startsWith("data:") && val.contains(",")
+                    ? val.substring(val.indexOf(',') + 1)
+                    : val;
+            byte[] decoded = Base64.getDecoder().decode(clean.getBytes(StandardCharsets.UTF_8));
+            return decoded.length >= 3
+                    && (decoded[0] & 0xFF) == 0xFF
+                    && (decoded[1] & 0xFF) == 0xD8
+                    && (decoded[2] & 0xFF) == 0xFF;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private Long resolveEmployeeId(Map<String, Object> payload, Authentication auth) {

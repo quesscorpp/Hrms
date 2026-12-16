@@ -143,8 +143,8 @@ public class GeofenceValidationService {
             if (distanceMeters > allowedRadius) {
                 throw new StrictWorkTimeException(HttpStatus.FORBIDDEN, "GEOFENCE_OUT_OF_RANGE",
                         String.format(Locale.ROOT,
-                                "Check-in rejected: you are %.1fm from office (allowed radius: %dm)",
-                                distanceMeters, allowedRadius));
+                                "Check-in rejected: you are outside the allowed %dm office radius (%.1fm away)",
+                                allowedRadius, distanceMeters));
             }
         }
 
