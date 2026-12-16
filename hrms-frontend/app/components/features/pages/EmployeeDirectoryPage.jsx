@@ -1,5 +1,5 @@
 "use client";
-
+ 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Alert from "../Alert.jsx";
@@ -11,12 +11,12 @@ import { request } from "../../../../services/api.js";
 import { ENDPOINTS } from "../../../../services/endpoints.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
-
+ 
 // The API does not send department/designation yet, so show "—" until it does.
 const text = (v) => (typeof v === "object" && v !== null ? v.name : v) || "—";
-
+ 
 const PAGE_SIZE = 20; // S-03: rows per page (the backend sends only this many)
-
+ 
 // S-01: sort a copy of the rows (the original list is never changed)
 const sortRows = (list, sort) => {
   const copy = [...list].sort((a, b) =>
@@ -24,7 +24,7 @@ const sortRows = (list, sort) => {
   );
   return sort.dir === "desc" ? copy.reverse() : copy;
 };
-
+ 
 export default function EmployeeDirectoryPage() {
   const [employees, setEmployees] = useState([]);
   const [query, setQuery] = useState("");
@@ -46,7 +46,7 @@ export default function EmployeeDirectoryPage() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
+ 
   const loadEmployees = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -72,7 +72,7 @@ export default function EmployeeDirectoryPage() {
     }
     setLoading(false);
   }, [page, search, dept, statusFilter]);
-
+ 
   // ----- Delete (Super Admin only) -----
   const handleDelete = async (r) => {
     if (!window.confirm(`Delete ${r.name} (${r.code})? This cannot be undone.`)) return;
@@ -90,7 +90,7 @@ export default function EmployeeDirectoryPage() {
       setError(getErrorMessage(result));
     }
   };
-
+ 
   // ----- Deactivate (HR Admin / Super Admin): marks INACTIVE and blocks the login -----
   const handleDeactivate = async (r) => {
     if (!window.confirm(`Deactivate ${r.name} (${r.code})? Their login will be blocked.`)) return;
@@ -104,14 +104,14 @@ export default function EmployeeDirectoryPage() {
       setError(getErrorMessage(result));
     }
   };
-
+ 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
     queueMicrotask(() => {
       loadEmployees();
     });
   }, [loadEmployees]);
-
+ 
   // delay the typed search by 350 ms
   useEffect(() => {
     const t = setTimeout(() => {
@@ -119,14 +119,14 @@ export default function EmployeeDirectoryPage() {
     }, 350);
     return () => clearTimeout(t);
   }, [query]);
-
+ 
   // department list (id + name) for the dropdown
   useEffect(() => {
     request(ENDPOINTS.departments)
       .then((d) => setDeptList((Array.isArray(d) ? d : d?.content ?? []).map((x) => ({ id: x.id, name: x.name }))))
       .catch(() => {});
   }, []);
-
+ 
   const rows = useMemo(
     () =>
       employees.map((e) => ({
@@ -140,7 +140,7 @@ export default function EmployeeDirectoryPage() {
       })),
     [employees]
   );
-
+ 
   // options of the two dropdowns come from the loaded employees
   const departments = useMemo(
     () =>
@@ -156,7 +156,7 @@ export default function EmployeeDirectoryPage() {
         : [...new Set(rows.map((r) => String(r.status).toUpperCase()).filter((s) => s !== "—"))].sort(),
     [rows, serverPaged]
   );
-
+ 
   const filtered = useMemo(() => {
     if (serverPaged) return rows; // the backend already filtered
     const q = query.trim().toLowerCase();
@@ -170,18 +170,9 @@ export default function EmployeeDirectoryPage() {
         .includes(q);
     });
   }, [rows, query, dept, statusFilter, serverPaged]);
-
-  // S-01: sort, then show one page of PAGE_SIZE rows
-  const sorted = useMemo(() => {
-    const list = [...filtered];
-    list.sort((a, b) =>
-      String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
-    );
-    return sort.dir === "desc" ? list.reverse() : list;
-  }, [filtered, sort]);
-
+ 
   const hasFilter = Boolean(query || dept || statusFilter);
-
+ 
   // Export = every employee that matches the filters, not only the 20 on screen
   const openExport = async () => {
     setError("");
@@ -209,7 +200,7 @@ export default function EmployeeDirectoryPage() {
     );
     setExportOpen(true);
   };
-
+ 
   // S-01: sort, then show one page of PAGE_SIZE rows
   const sorted = sortRows(filtered, sort);
   const totalPages = serverPaged ? Math.max(1, serverPages) : Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -221,37 +212,37 @@ export default function EmployeeDirectoryPage() {
     setPage(1);
   };
   const arrow = (key) => (sort.key === key ? (sort.dir === "asc" ? " ▲" : " ▼") : "");
-
+ 
   return (
-    <div className="rounded-2xl bg-[#111833] p-4 shadow-sm sm:p-6">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-100">Employee Directory</h1>
-          <p className="text-sm text-slate-400">View and manage all employees.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-        <button
+<div className="rounded-2xl bg-[#111833] p-4 shadow-sm sm:p-6">
+<div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+<div>
+<h1 className="text-2xl font-bold text-slate-100">Employee Directory</h1>
+<p className="text-sm text-slate-400">View and manage all employees.</p>
+</div>
+<div className="flex flex-wrap gap-2">
+<button
           type="button"
           onClick={openExport}
           disabled={sorted.length === 0}
           className="rounded-full bg-white/10 px-5 py-2.5 text-center text-sm font-semibold text-slate-100 transition hover:bg-white/20 disabled:opacity-40"
-        >
+>
           Export
-        </button>
+</button>
         {canAdd && (
-          <Link
+<Link
             href="/employees/new"
             className="rounded-full bg-sky-500 px-5 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-sky-400"
-          >
+>
             + Add Employee
-          </Link>
+</Link>
         )}
-        </div>
-      </div>
-
+</div>
+</div>
+ 
       {/* S-37 search + Department + Status filters */}
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <input
+<div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+<input
           type="text"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setPage(1); }}
@@ -259,152 +250,152 @@ export default function EmployeeDirectoryPage() {
           aria-label="Search employees by ID, name or email"
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
         />
-        <select
+<select
           value={dept}
           aria-label="Filter by department"
           onChange={(e) => { setDept(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
-        >
-          <option value="" className="bg-slate-900">All departments</option>
+>
+<option value="" className="bg-slate-900">All departments</option>
           {departments.map((d) => (
-            <option key={d.value} value={d.value} className="bg-slate-900">{d.label}</option>
+<option key={d.value} value={d.value} className="bg-slate-900">{d.label}</option>
           ))}
-        </select>
-        <select
+</select>
+<select
           value={statusFilter}
           aria-label="Filter by status"
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
-        >
-          <option value="" className="bg-slate-900">All statuses</option>
+>
+<option value="" className="bg-slate-900">All statuses</option>
           {statuses.map((s) => (
-            <option key={s} value={s} className="bg-slate-900">{s}</option>
+<option key={s} value={s} className="bg-slate-900">{s}</option>
           ))}
-        </select>
+</select>
         {hasFilter && (
-          <button
+<button
             onClick={() => { setQuery(""); setDept(""); setStatusFilter(""); setPage(1); }}
             className="rounded-lg bg-slate-800 px-4 py-2.5 text-sm hover:bg-white/10"
-          >
+>
             Clear filters
-          </button>
+</button>
         )}
-      </div>
-
+</div>
+ 
       <Alert type="error" message={error} />
-      <Alert type="success" message={notice} />
+<Alert type="success" message={notice} />
       {error && (
-        <button
+<button
           onClick={loadEmployees}
           className="mb-4 rounded-lg bg-slate-800 px-4 py-2 text-sm hover:bg-white/10"
-        >
+>
           Try again
-        </button>
+</button>
       )}
-
+ 
       <div className="overflow-x-auto rounded-lg border border-white/10">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-[#0f1a2e] text-xs uppercase text-slate-400">
-            <tr>
+<table className="min-w-full text-left text-sm">
+<thead className="bg-[#0f1a2e] text-xs uppercase text-slate-400">
+<tr>
               {/* S-01: click a heading to sort */}
-              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("code")}>Employee ID{arrow("code")}</th>
-              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("name")}>Name{arrow("name")}</th>
-              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("department")}>Department{arrow("department")}</th>
-              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("designation")}>Designation{arrow("designation")}</th>
-              <th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("status")}>Status{arrow("status")}</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
+<th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("code")}>Employee ID{arrow("code")}</th>
+<th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("name")}>Name{arrow("name")}</th>
+<th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("department")}>Department{arrow("department")}</th>
+<th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("designation")}>Designation{arrow("designation")}</th>
+<th className="cursor-pointer select-none px-4 py-3" onClick={() => toggleSort("status")}>Status{arrow("status")}</th>
+<th className="px-4 py-3 text-right">Actions</th>
+</tr>
+</thead>
+<tbody className="divide-y divide-gray-100">
             {loading && (
-              <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+<tr>
+<td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                   Loading employees...
-                </td>
-              </tr>
+</td>
+</tr>
             )}
-
+ 
             {!loading && filtered.length === 0 && (
-              <tr>
-                <td colSpan={6} className="px-4 py-14 text-center">
-                  <p className="text-4xl">📭</p>
-                  <p className="mt-2 font-semibold text-slate-300">No Employees Found</p>
-                  <p className="text-sm text-slate-400">
+<tr>
+<td colSpan={6} className="px-4 py-14 text-center">
+<p className="text-4xl">📭</p>
+<p className="mt-2 font-semibold text-slate-300">No Employees Found</p>
+<p className="text-sm text-slate-400">
                     {hasFilter
                       ? "Try a different search word or clear the filters."
                       : error
                       ? "We could not load the list."
                       : "Employees you add will appear here."}
-                  </p>
-                </td>
-              </tr>
+</p>
+</td>
+</tr>
             )}
-
+ 
             {!loading &&
               pageRows.map((r) => (
-                <tr key={r.id} className="hover:bg-white/5">
-                  <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-300">
+<tr key={r.id} className="hover:bg-white/5">
+<td className="whitespace-nowrap px-4 py-3 font-medium text-slate-300">
                     {r.code}
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-slate-100">{r.name}</p>
-                    <p className="text-xs text-slate-400">{r.email}</p>
-                  </td>
-                  <td className="px-4 py-3 text-slate-300">{r.department}</td>
-                  <td className="px-4 py-3 text-slate-300">{r.designation}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={r.status} />
-                  </td>
-                  <td className="px-4 py-3">
+</td>
+<td className="px-4 py-3">
+<p className="font-medium text-slate-100">{r.name}</p>
+<p className="text-xs text-slate-400">{r.email}</p>
+</td>
+<td className="px-4 py-3 text-slate-300">{r.department}</td>
+<td className="px-4 py-3 text-slate-300">{r.designation}</td>
+<td className="px-4 py-3">
+<StatusBadge status={r.status} />
+</td>
+<td className="px-4 py-3">
                     {/* all buttons stay on ONE line, same size */}
-                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-                      <Link href={`/employees/${r.id}`}
+<div className="flex items-center justify-end gap-2 whitespace-nowrap">
+<Link href={`/employees/${r.id}`}
                         className="rounded-lg bg-sky-500/10 px-2.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/15">
                         View
-                      </Link>
-                      <Link href={`/employees/${r.id}/edit`}
+</Link>
+<Link href={`/employees/${r.id}/edit`}
                         className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-white/10">
                         Edit
-                      </Link>
-                      <Link href={`/employees/${r.id}/documents`}
+</Link>
+<Link href={`/employees/${r.id}/documents`}
                         className="rounded-lg bg-green-500/10 px-2.5 py-1.5 text-xs font-medium text-green-300 hover:bg-green-500/20">
                         Docs
-                      </Link>
+</Link>
                       {canAdd && String(r.status).toUpperCase() === "ACTIVE" && (
-                        <button type="button" onClick={() => handleDeactivate(r)}
+<button type="button" onClick={() => handleDeactivate(r)}
                           className="rounded-lg bg-yellow-500/10 px-2.5 py-1.5 text-xs font-medium text-yellow-300 hover:bg-yellow-500/20">
                           Deactivate
-                        </button>
+</button>
                       )}
                       {canDelete && (
-                        <button type="button" onClick={() => handleDelete(r)}
+<button type="button" onClick={() => handleDelete(r)}
                           className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-xs font-medium text-red-300 hover:bg-red-500/20">
                           Delete
-                        </button>
+</button>
                       )}
-                    </div>
-                  </td>
-                </tr>
+</div>
+</td>
+</tr>
               ))}
-          </tbody>
-        </table>
-      </div>
-
+</tbody>
+</table>
+</div>
+ 
       {!loading && filtered.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-          <p>
+<div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+<p>
             Showing {(safePage - 1) * PAGE_SIZE + 1}-{(safePage - 1) * PAGE_SIZE + pageRows.length} of {totalCount} employees
-          </p>
-          <div className="flex items-center gap-2">
-            <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}
+</p>
+<div className="flex items-center gap-2">
+<button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}
               className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Previous</button>
-            <span>Page {safePage} of {totalPages}</span>
-            <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}
+<span>Page {safePage} of {totalPages}</span>
+<button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}
               className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Next</button>
-          </div>
-        </div>
+</div>
+</div>
       )}
-      <ExportOptionsModal
+<ExportOptionsModal
         open={exportOpen}
         rows={exportRows}
         columns={[
@@ -419,6 +410,6 @@ export default function EmployeeDirectoryPage() {
         title="Employee directory"
         onClose={() => setExportOpen(false)}
       />
-    </div>
+</div>
   );
 }
