@@ -1,5 +1,6 @@
 package com.hrms.backend.entity;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -56,4 +57,10 @@ public class Document {
     public void setReviewedOn(LocalDateTime reviewedOn) { this.reviewedOn = reviewedOn; }
     public LocalDateTime getUploadedOn() { return uploadedOn; }
     public void setUploadedOn(LocalDateTime uploadedOn) { this.uploadedOn = uploadedOn; }
+
+    @Transient
+    @JsonProperty("rejectionReason")
+    public String getRejectionReason() {
+        return "REJECTED".equalsIgnoreCase(this.status) ? this.remarks : null;
+    }
 }
