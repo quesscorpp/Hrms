@@ -279,13 +279,13 @@ export default function PayrollDraftPage() {
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input
+          <input aria-label="Month"
             type="month"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
             className="rounded-lg border border-white/15 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
           />
-          <input
+          <input aria-label="Search by name, ID, department..."
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

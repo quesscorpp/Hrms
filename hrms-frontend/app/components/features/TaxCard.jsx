@@ -9,6 +9,7 @@
 //                 Tax  = only when the backend sends annualTaxLimit
 import { useEffect, useMemo, useState } from "react";
 import Alert from "./Alert.jsx";
+import { CardGridSkeleton } from "../Skeleton.js";
 import {
   getPayslips,
   getPayslipDetail,
@@ -30,9 +31,11 @@ const num = (v) => {
 };
 
 function Meter({ title, used, limit, note }) {
-  const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+  const raw = limit > 0 ? (Math.max(0, used) / limit) * 100 : 0;
+  const pct = Math.min(100, raw); // bar width = exact share of the annual limit
+  const pctText = raw > 0 && raw < 1 ? "<1" : String(Math.round(raw * 10) / 10).replace(/\.0$/, "");
   const over = limit > 0 && used > limit;
-  const color = over ? "bg-red-500" : pct >= 80 ? "bg-orange-400" : "bg-green-500";
+  const color = over ? "bg-red-500" : pct >= 80 ? "bg-orange-500" : "bg-green-600";
   return (
     <div className="rounded-xl border border-white/10 bg-white/5 p-4">
       <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -46,13 +49,14 @@ function Meter({ title, used, limit, note }) {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(pct)}
+            aria-valuetext={`${pctText}% of the annual limit`}
             aria-label={`${title} used`}
             className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-white/10"
           >
             <div className={`h-2.5 rounded-full transition-all ${color}`} style={{ width: `${pct}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-slate-400">
-            {Math.round(pct)}% of the annual limit {formatMoney(limit)}
+            {pctText}% of the annual limit {formatMoney(limit)}
             {over && <span className="ml-1 text-red-300">- limit crossed</span>}
           </p>
         </>
@@ -70,6 +74,7 @@ export default function TaxCard({ employeeId }) {
   const [rules, setRules] = useState(null);
   const [ytd, setYtd] = useState(null); // { tax, pf, esi, months, annualTaxLimit, source }
   const [loading, setLoading] = useState(true);
+  const [payslipsReady, setPayslipsReady] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -87,6 +92,7 @@ export default function TaxCard({ employeeId }) {
         setPayslips(l);
         const ys = [...new Set([currentFinancialYear(), ...l.map((x) => financialYearOf(x.month))])].sort().reverse();
         setYears(ys);
+        setPayslipsReady(true);
       } else {
         setError(
           (p.status === 404 || /no static resource|not found/i.test(getErrorMessage(p)))
@@ -100,7 +106,7 @@ export default function TaxCard({ employeeId }) {
 
   // the numbers of the chosen financial year
   useEffect(() => {
-    if (!employeeId || error) return;
+    if (!employeeId || error || !payslipsReady) return;
     let off = false;
     (async () => {
       setLoading(true);
@@ -145,7 +151,7 @@ export default function TaxCard({ employeeId }) {
     return () => {
       off = true;
     };
-  }, [employeeId, fy, payslips, error]);
+  }, [employeeId, fy, payslips, error, payslipsReady]);
 
   const limits = useMemo(
     () => ({
@@ -171,8 +177,9 @@ export default function TaxCard({ employeeId }) {
 
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <div>
-          <label className="mb-1 block text-xs text-slate-400">Financial year (April - March)</label>
+          <label htmlFor="tax-fy" className="mb-1 block text-xs text-slate-400">Financial year (April - March)</label>
           <select
+            id="tax-fy"
             value={fy}
             onChange={(e) => setFy(e.target.value)}
             className="rounded-lg border border-white/15 bg-transparent px-3 py-2 text-sm text-slate-100 outline-none focus:ring-2 focus:ring-sky-500"
@@ -185,7 +192,7 @@ export default function TaxCard({ employeeId }) {
         {ytd && <p className="pb-2 text-sm text-slate-400">{ytd.months} month(s) of payroll in this year</p>}
       </div>
 
-      {loading && <p className="py-8 text-center text-sm text-slate-400">Loading...</p>}
+      {loading && <CardGridSkeleton cards={3} label="Loading year-to-date totals" />}
 
       {!loading && ytd && (
         <div className="grid gap-4 md:grid-cols-3">

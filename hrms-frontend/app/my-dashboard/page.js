@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { LogIn, CalendarDays, FileText } from "lucide-react";
 import MainLayout from "../components/MainLayout";
-import AttendanceWidget from "../components/AttendanceWidget";
+import SecureCheckIn from "../components/features/SecureCheckIn";
 import StatusBadge from "../components/common/StatusBadge";
 import { readSession } from "@/services/features/utils/useSession";
 import { getTodayAttendance } from "@/services/attendanceService";
@@ -107,7 +107,13 @@ export default function MyDashboardPage() {
         </Card>
       </div>
 
-      <AttendanceWidget />
+      <nav aria-label="Quick links" className="mb-6 flex flex-wrap gap-2 text-sm">
+        {[["/payslips", "Payslips & tax card"], ["/my-assets", "My assets"], ["/my-expenses", "Claim an expense"], ["/my-offboarding", "My offboarding"]].map(([href, text]) => (
+          <Link key={href} href={href} className="rounded-full bg-white/5 px-4 py-2 text-slate-200 hover:bg-white/10">{text}</Link>
+        ))}
+      </nav>
+
+      <SecureCheckIn />
     </MainLayout>
   );
 }

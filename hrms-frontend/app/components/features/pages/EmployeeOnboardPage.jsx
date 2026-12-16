@@ -167,7 +167,7 @@ export default function EmployeeOnboardPage() {
   const pick = (name, label, list) =>
     list.length ? (
       <Field label={label} error={errors[name]}>
-        <select name={name} value={form[name]} onChange={set} className={inputClass}>
+        <select aria-label={label} name={name} value={form[name]} onChange={set} className={inputClass}>
           <option value="" className="bg-slate-900">Select</option>
           {list.map((x) => (
             <option key={x.id ?? x.name} value={x.name} className="bg-slate-900">{x.name}</option>
@@ -216,7 +216,7 @@ export default function EmployeeOnboardPage() {
             {text("phone", "Mobile number", { maxLength: 10, inputMode: "numeric" })}
             {text("dateOfBirth", "Date of birth", { type: "date" })}
             <Field label="Gender" error={errors.gender}>
-              <select name="gender" value={form.gender} onChange={set} className={inputClass}>
+              <select aria-label="Gender" name="gender" value={form.gender} onChange={set} className={inputClass}>
                 <option value="" className="bg-slate-900">Select</option>
                 <option value="FEMALE" className="bg-slate-900">Female</option>
                 <option value="MALE" className="bg-slate-900">Male</option>
@@ -234,7 +234,7 @@ export default function EmployeeOnboardPage() {
             {text("joiningDate", "Joining date", { type: "date" })}
             {text("employeeCode", "Employee ID (optional - the system generates EMP001, EMP002 ... if empty)", { placeholder: "Leave empty", maxLength: 20 })}
             <Field label="Employment type">
-              <select name="employmentType" value={form.employmentType} onChange={set} className={inputClass}>
+              <select aria-label="Employment type" name="employmentType" value={form.employmentType} onChange={set} className={inputClass}>
                 <option value="FULL_TIME" className="bg-slate-900">Full time</option>
                 <option value="PART_TIME" className="bg-slate-900">Part time</option>
                 <option value="CONTRACT" className="bg-slate-900">Contract</option>
@@ -271,7 +271,7 @@ export default function EmployeeOnboardPage() {
               {form.createLogin && (
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <Field label="Login role">
-                    <select name="loginRole" value={form.loginRole} onChange={set} className={inputClass}>
+                    <select aria-label="Login role" name="loginRole" value={form.loginRole} onChange={set} className={inputClass}>
                       {LOGIN_ROLES.map((r) => (
                         <option key={r.value} value={r.value} className="bg-slate-900">{r.label}</option>
                       ))}

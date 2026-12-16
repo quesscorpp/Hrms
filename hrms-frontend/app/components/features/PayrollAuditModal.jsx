@@ -49,7 +49,7 @@ export default function PayrollAuditModal({ batchId, row, currency, onClose }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       onClick={onClose}
     >
-      <div
+      <div role="dialog" aria-modal="true" aria-label="Payroll audit log"
         className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-[#111833] p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >

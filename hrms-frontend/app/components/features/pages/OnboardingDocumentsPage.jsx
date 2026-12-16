@@ -179,7 +179,7 @@ export default function OnboardingDocumentsPage() {
           <div className="mt-4 border-t border-white/10 pt-4">
             {rejectingId === docId ? (
               <div>
-                <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
+                <textarea aria-label="Reason for rejection (required)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
                   placeholder="Reason for rejection (required)"
                   className="w-full rounded-lg border border-white/15 p-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
                 <div className="mt-2 flex gap-2">

@@ -25,7 +25,7 @@ const RESEND_SECONDS = 30; // same as backend app.otp.resend-cooldown-seconds
 export default function ForgotPasswordPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState("");   
   const [otp, setOtp] = useState("");
   const [form, setForm] = useState({ newPassword: "", confirmPassword: "" });
   const [errors, setErrors] = useState({});

@@ -5,6 +5,7 @@
 // because react-pdf needs the browser.
 import { useEffect, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import useDialogA11y from "../common/useDialogA11y.js";
 
 // pdf.js worker (does the PDF parsing in a background thread)
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
@@ -25,11 +26,7 @@ export default function PayslipPDFViewer({ url, title, fileName, onClose }) {
     return () => window.removeEventListener("resize", fit);
   }, []);
 
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const dialogRef = useDialogA11y(onClose); // Escape, focus trap, focus restore
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" onClick={onClose}>
@@ -37,6 +34,8 @@ export default function PayslipPDFViewer({ url, title, fileName, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        ref={dialogRef}
+        tabIndex={-1}
         className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-[#111833] shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >

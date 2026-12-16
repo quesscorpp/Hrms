@@ -3,8 +3,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Sun, Moon } from "lucide-react";
 
-// The theme is saved per logged-in user (theme:<email>), so each person who
-// logs in on the same computer gets the mode they chose. Default is dark.
+// T-08: the theme now FOLLOWS THE SYSTEM (prefers-color-scheme) until the person presses the toggle.
+// After they press it, their choice is saved per logged-in user (theme:<email>) and wins over the system.
 const getKey = () => {
   try {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
@@ -14,23 +14,28 @@ const getKey = () => {
   }
 };
 
+const systemTheme = () =>
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+
 const getThemeSnapshot = () => {
   try {
-    return localStorage.getItem(getKey()) || "dark";
+    return localStorage.getItem(getKey()) || systemTheme();
   } catch {
-    return "dark";
+    return systemTheme();
   }
 };
 
 const getServerThemeSnapshot = () => "dark";
 
 const subscribeToTheme = (callback) => {
+  const mq = window.matchMedia?.("(prefers-color-scheme: light)");
   window.addEventListener("storage", callback);
   window.addEventListener("theme-change", callback);
-
+  mq?.addEventListener?.("change", callback); // the phone / computer switched dark <-> light
   return () => {
     window.removeEventListener("storage", callback);
     window.removeEventListener("theme-change", callback);
+    mq?.removeEventListener?.("change", callback);
   };
 };
 
@@ -39,27 +44,20 @@ const applyTheme = (theme) => {
 };
 
 export default function ThemeToggle() {
-  const theme = useSyncExternalStore(
-    subscribeToTheme,
-    getThemeSnapshot,
-    getServerThemeSnapshot
-  );
+  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
 
-  // Apply the saved theme after the component mounts and whenever it changes.
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
-
     try {
       localStorage.setItem(getKey(), next);
       localStorage.setItem("theme", next); // also used by the login page
     } catch {
-      // The current page can still update even if local storage is unavailable.
+      // the current page can still update even if local storage is unavailable
     }
-
     applyTheme(next);
     window.dispatchEvent(new Event("theme-change"));
   };
@@ -69,10 +67,10 @@ export default function ThemeToggle() {
       type="button"
       onClick={toggle}
       title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-      aria-label="Toggle dark and light mode"
+      aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
       className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-700/40 text-slate-300 transition hover:bg-slate-700/70"
     >
-      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+      {theme === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
     </button>
   );
 }

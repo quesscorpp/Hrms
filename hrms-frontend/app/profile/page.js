@@ -136,7 +136,7 @@ export default function ProfilePage() {
               {showAcc ? field("accountNumber", "Account number", { inputMode: "numeric" }) : (
                 <div>
                   <label className="mb-1.5 block text-xs text-slate-400">Account number</label>
-                  <input value={mask(form.accountNumber)} readOnly className={inputClass} />
+                  <input aria-label="Account number" value={mask(form.accountNumber)} readOnly className={inputClass} />
                 </div>
               )}
               {field("ifsc", "IFSC code", { maxLength: 11 })}

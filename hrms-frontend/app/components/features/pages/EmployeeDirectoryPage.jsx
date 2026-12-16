@@ -163,6 +163,15 @@ export default function EmployeeDirectoryPage() {
     });
   }, [rows, query, dept, statusFilter, serverPaged]);
 
+  // S-01: sort, then show one page of PAGE_SIZE rows
+  const sorted = useMemo(() => {
+    const list = [...filtered];
+    list.sort((a, b) =>
+      String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
+    );
+    return sort.dir === "desc" ? list.reverse() : list;
+  }, [filtered, sort]);
+
   const hasFilter = Boolean(query || dept || statusFilter);
 
   // Export = every employee that matches the filters, not only the 20 on screen
@@ -193,14 +202,6 @@ export default function EmployeeDirectoryPage() {
     setExportOpen(true);
   };
 
-  // S-01: sort, then show one page of PAGE_SIZE rows
-  const sorted = useMemo(() => {
-    const list = [...filtered];
-    list.sort((a, b) =>
-      String(a[sort.key] ?? "").localeCompare(String(b[sort.key] ?? ""), undefined, { numeric: true, sensitivity: "base" })
-    );
-    return sort.dir === "desc" ? list.reverse() : list;
-  }, [filtered, sort]);
   const totalPages = serverPaged ? Math.max(1, serverPages) : Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageRows = serverPaged ? sorted : sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);

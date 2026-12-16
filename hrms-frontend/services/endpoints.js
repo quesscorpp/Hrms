@@ -15,6 +15,7 @@ export const ENDPOINTS = {
   // S-7 Documents
   documents: "/api/v1/documents",
   documentFile: (id) => `/api/v1/documents/${id}/file`,
+  documentDownload: (id) => `/api/v1/documents/${id}/download`, // GET file (needs the login token)
   documentVerify: (id) => `/api/v1/documents/${id}/verify`,
   documentReject: (id) => `/api/v1/documents/${id}/reject`,
   documentReupload: (id) => `/api/v1/documents/${id}/request-reupload`,
@@ -103,10 +104,15 @@ export const ENDPOINTS = {
   regularizationHr: (id) => `/api/v1/attendance/regularizations/${id}/hr-regularize`, // HR final step
   regularizationBulk: "/api/v1/attendance/regularizations/bulk-action",
   assets: "/api/v1/assets", // GET ?status=&employeeId=  |  POST create
+  assetsByEmployee: (employeeId) => `/api/v1/assets/employee/${employeeId}`, // GET my assets
   asset: (id) => `/api/v1/assets/${id}`, // DELETE
   assetAssign: (id) => `/api/v1/assets/${id}/assign`, // POST { employeeId, conditionStatus, handoverNotes }
   assetReturn: (id) => `/api/v1/assets/${id}/return`, // POST { conditionStatus, handoverNotes }
   offboarding: "/api/v1/offboarding", // GET
+  offboardingByEmployee: (employeeId) => `/api/v1/offboarding/employee/${employeeId}`, // GET latest record (404 = none)
+  offboardingSummary: (id) => `/api/v1/offboarding/${id}`, // GET { offboarding, unreturnedAssetsCount, handoverReadOnly, blockers }
+  offboardingHandover: (id) => `/api/v1/offboarding/${id}/handover-notes`, // PUT { handoverNotes } (locks after first save)
+  expenseReceiptUpload: (id) => `/api/v1/expenses/${id}/receipt`, // POST multipart { file }  (<= 5 MB, PDF/JPEG/PNG/WEBP)
   offboardingRecord: (id) => `/api/v1/offboarding/${id}`, // PATCH { status }
   reports: "/api/v1/reports", // GET reportType, fromDate, toDate, departmentId, page, size
   organizationFeatureFlags: (orgId) => `/api/v1/organizations/${orgId}/feature-flags`, // GET

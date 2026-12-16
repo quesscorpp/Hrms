@@ -137,3 +137,33 @@ html[data-theme="light"] .themed option { background-color: #ffffff; color: #0f1
 html[data-theme="light"] .overflow-x-auto > table > thead th {
   background-color: #f1f5f9;
 }
+
+/* =====================================================================
+   T-9.1  Accessibility (Lighthouse a11y)
+   ===================================================================== */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 100; background: #0369a1; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 14px; }
+.skip-link:focus { top: 8px; }
+:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+main:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Colour contrast (WCAG AA 4.5:1). White text on the light brand colours failed, so the solid fills are darker. */
+.themed .bg-sky-500.text-white, .themed .bg-sky-500 { background-color: #0369a1; }
+.themed .hover\:bg-sky-600:hover { background-color: #075985; }
+.themed .bg-green-600.text-white, .themed .bg-green-500.text-white { background-color: #15803d; }
+.themed .bg-red-500.text-white, .themed .bg-red-600.text-white { background-color: #dc2626; }
+.themed .bg-orange-500.text-white { background-color: #c2410c; }
+html[data-theme="dark"] .themed .text-slate-500 { color: #94a3b8; }
+html[data-theme="dark"] .themed .text-slate-600 { color: #94a3b8; }
+html[data-theme="dark"] .themed ::placeholder { color: #94a3b8; opacity: 1; }
+
+/* No horizontal PAGE scroll (T-8.1): wide content scrolls inside its own box */
+html, body { max-width: 100%; overflow-x: hidden; }
+.themed img, .themed canvas, .themed svg { max-width: 100%; }
+
+/* T-4.2 changed values in the payslip comparison: yellow (not colour alone: also a bar + text) */
+.cmp-changed { background-color: rgba(250, 204, 21, 0.28); box-shadow: inset 3px 0 0 #facc15; color: #fef9c3; }
+html[data-theme="light"] .themed .cmp-changed { background-color: #fef08a; color: #713f12; box-shadow: inset 3px 0 0 #ca8a04; }

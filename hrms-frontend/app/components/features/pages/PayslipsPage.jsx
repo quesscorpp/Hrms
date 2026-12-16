@@ -1,6 +1,7 @@
 "use client";
 
 import EmployeePayslipHistory from "../EmployeePayslipHistory.jsx";
+import TaxCard from "../TaxCard.jsx";
 import Link from "next/link";
 import { useSession } from "../../../../services/features/utils/useSession.js";
 
@@ -25,7 +26,14 @@ export default function PayslipsPage() {
           <Link href="/payslips/template" className="rounded-full bg-white/5 px-4 py-2 text-slate-200 hover:bg-white/10">Payslip template</Link>
         )}
       </div>
-      <EmployeePayslipHistory employeeId={employeeId} />
+      <section aria-labelledby="ytd-title" className="mb-8">
+        <h2 id="ytd-title" className="mb-3 text-lg font-semibold text-slate-100">Year to date: Tax, PF and ESI</h2>
+        <TaxCard employeeId={employeeId} />
+      </section>
+      <section aria-labelledby="history-title">
+        <h2 id="history-title" className="mb-3 text-lg font-semibold text-slate-100">Payslip history</h2>
+        <EmployeePayslipHistory employeeId={employeeId} />
+      </section>
     </div>
   );
 }

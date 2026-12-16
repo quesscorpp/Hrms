@@ -121,6 +121,7 @@ const normalize = (r) => {
     status: statusOf(r),
     workingMinutes: minutes === undefined || Number.isNaN(minutes) ? null : minutes,
     lateMinutes: r.lateMinutes ?? null,
+    breakMinutes: r.breakMinutes ?? r.totalBreakMinutes ?? (Array.isArray(r.breaks) && r.breaks.length ? r.breaks.reduce((m, b) => { const s = Date.parse(b.start ?? b.breakStart), e = Date.parse(b.end ?? b.breakEnd); return Number.isNaN(s) || Number.isNaN(e) ? m : m + Math.round((e - s) / 60000); }, 0) : null),
     source: String(r.method || r.source || "").toUpperCase(),
   };
 };

@@ -58,7 +58,7 @@ export default function SalarySection({
                             {isReset ? "Undo reset" : "Reset"}
                           </button>
                         )}
-                        <input
+                        <input aria-label="Component amount"
                           type="number"
                           min="0"
                           step="0.01"
