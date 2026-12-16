@@ -17,6 +17,8 @@ const normalize = (d) => ({
   uploadedOn: formatDate(d.uploadedOn || d.uploadedAt || d.createdAt),
   status: (d.status || "PENDING").toUpperCase(),
   remarks: d.remarks || d.rejectionReason || "",
+  scanStatus: String(d.scanStatus || "").toUpperCase(), // SCANNING | CLEAN | INFECTED
+  scanRemarks: d.scanRemarks || "",
   reviewedBy: d.reviewedBy || "",
   reviewedOn: formatDate(d.reviewedOn),
 });

@@ -21,11 +21,21 @@ const statusStyles = {
   HOLIDAY: "bg-purple-500/15 text-purple-400",
   WEEKLY_OFF: "bg-slate-700/50 text-slate-300",
   NOT_UPLOADED: "bg-slate-700/50 text-slate-400",
+  MALWARE_SCANNING: "bg-sky-500/15 text-sky-400",
+  SCANNING: "bg-sky-500/15 text-sky-400",
+  QUARANTINED: "bg-red-500/15 text-red-400",
+  INFECTED: "bg-red-500/15 text-red-400",
+  CLEAN: "bg-green-500/15 text-green-400",
 };
 
 const statusLabels = {
   REQUEST_REUPLOAD: "Re-upload requested",
   NOT_UPLOADED: "Not uploaded",
+  MALWARE_SCANNING: "Scanning",
+  SCANNING: "Scanning",
+  QUARANTINED: "Quarantined",
+  INFECTED: "Infected",
+  CLEAN: "Clean",
   ON_LEAVE: "On Leave",
   HALF_DAY: "Half Day",
   EARLY_EXIT: "Early Exit",

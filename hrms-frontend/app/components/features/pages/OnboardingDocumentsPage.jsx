@@ -14,6 +14,7 @@ import {
 } from "../../../../services/features/onboardingService.js";
 import { callApi } from "../../../../services/features/utils/callApi.js";
 import { getErrorMessage } from "../../../../services/features/utils/getErrorMessage.js";
+import { openDocument } from "../../../../services/documentFile.js";
 
 const POLL_MS = 30000;
 const MAX_MB = 5;
@@ -144,16 +145,24 @@ export default function OnboardingDocumentsPage() {
             <p className="font-semibold text-slate-100">{item.label}</p>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <StatusBadge status={item.status} />
+              {item.doc?.scanStatus && item.status !== "NOT_UPLOADED" && <StatusBadge status={item.doc.scanStatus} />}
               {item.doc?.fileUrl && (
-                <a href={item.doc.fileUrl} target="_blank" rel="noreferrer"
+                <button type="button"
+                  onClick={() => openDocument({ id: item.doc.documentId, fileUrl: item.doc.fileUrl, fileName: item.doc.fileName }).catch((e) => setAlert({ type: "error", message: e.message }))}
                   className="text-sm text-sky-400 hover:underline">
                   View file
-                </a>
+                </button>
               )}
             </div>
+            {item.doc?.scanRemarks && (
+              <p className={`mt-2 text-sm ${item.doc.scanStatus === "INFECTED" ? "text-red-400" : "text-slate-400"}`}>
+                Scan: {item.doc.scanRemarks}
+              </p>
+            )}
             {item.doc?.rejectionReason && (
-              <p className="mt-2 text-sm text-red-400">
-                Reason: {item.doc.rejectionReason}
+              // red only for a real problem; a note on a VERIFIED document is shown in grey
+              <p className={`mt-2 text-sm ${item.status === "VERIFIED" ? "text-slate-400" : "text-red-400"}`}>
+                {item.status === "VERIFIED" ? "Note" : "Reason"}: {item.doc.rejectionReason}
               </p>
             )}
           </div>
@@ -179,7 +188,7 @@ export default function OnboardingDocumentsPage() {
           <div className="mt-4 border-t border-white/10 pt-4">
             {rejectingId === docId ? (
               <div>
-                <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
+                <textarea aria-label="Reason for rejection (required)" rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
                   placeholder="Reason for rejection (required)"
                   className="w-full rounded-lg border border-white/15 p-2 text-sm outline-none focus:ring-2 focus:ring-sky-500" />
                 <div className="mt-2 flex gap-2">
