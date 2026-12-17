@@ -326,7 +326,7 @@ export default function EmployeeSalaryPage() {
               <label className="mb-1 block text-sm font-medium text-slate-300">
                 Reason for change <span className="text-red-400">*</span>
               </label>
-              <textarea
+              <textarea aria-label="Reason for change *"
                 rows={2}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}

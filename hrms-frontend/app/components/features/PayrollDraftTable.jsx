@@ -185,7 +185,7 @@ export default function PayrollDraftTable({
 
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       {editing ? (
-                        <input type="number" min="0" step="0.01" name="gross"
+                        <input aria-label="Gross" type="number" min="0" step="0.01" name="gross"
                           value={draft.gross} onChange={handleChange} className={inputClass} />
                       ) : (
                         formatMoney(r.gross, currency)
@@ -193,7 +193,7 @@ export default function PayrollDraftTable({
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
                       {editing ? (
-                        <input type="number" min="0" step="0.01" name="deductions"
+                        <input aria-label="Deductions" type="number" min="0" step="0.01" name="deductions"
                           value={draft.deductions} onChange={handleChange} className={inputClass} />
                       ) : maskMoney ? (
                         MASK
@@ -264,7 +264,7 @@ export default function PayrollDraftTable({
                             <label className="mb-1 block text-xs font-medium text-slate-300">
                               Reason for adjustment <span className="text-red-400">*</span>
                             </label>
-                            <textarea
+                            <textarea aria-label="Reason for adjustment *"
                               rows={2}
                               name="reason"
                               value={draft.reason}

@@ -85,9 +85,10 @@ export default function ProfilePage() {
 
   const field = (name, label, props = {}) => (
     <div>
-      <label className="mb-1.5 block text-xs text-slate-400">{label}</label>
-      <input name={name} value={form[name]} onChange={set} className={inputClass} {...props} />
-      {errors[name] && <p className="mt-1.5 text-xs text-red-400">{errors[name]}</p>}
+      <label htmlFor={`pf-${name}`} className="mb-1.5 block text-xs text-slate-400">{label}</label>
+      <input id={`pf-${name}`} name={name} value={form[name]} onChange={set} className={inputClass}
+        aria-invalid={errors[name] ? true : undefined} aria-describedby={errors[name] ? `pf-${name}-error` : undefined} {...props} />
+      {errors[name] && <p id={`pf-${name}-error`} role="alert" className="mt-1.5 text-xs text-red-400">{errors[name]}</p>}
     </div>
   );
 
@@ -136,7 +137,7 @@ export default function ProfilePage() {
               {showAcc ? field("accountNumber", "Account number", { inputMode: "numeric" }) : (
                 <div>
                   <label className="mb-1.5 block text-xs text-slate-400">Account number</label>
-                  <input value={mask(form.accountNumber)} readOnly className={inputClass} />
+                  <input aria-label="Account number" value={mask(form.accountNumber)} readOnly className={inputClass} />
                 </div>
               )}
               {field("ifsc", "IFSC code", { maxLength: 11 })}

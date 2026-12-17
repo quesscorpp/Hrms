@@ -113,6 +113,7 @@ export default function RecalculateRowButton({ row, month, currency = "INR", can
     <div>
       <label className="mb-1 block text-xs text-slate-400">{label}</label>
       <input
+        aria-label={label}
         value={manual[name]}
         onChange={(e) => setManual({ ...manual, [name]: e.target.value })}
         className="w-full rounded-lg border border-white/15 bg-slate-900/60 px-2 py-1.5 text-sm text-slate-100 outline-none focus:ring-2 focus:ring-sky-500"

@@ -13,6 +13,9 @@ export const FLAGS_EVENT = "hrms-feature-flags-updated";
 // a flag with that word exists AND is OFF. Unknown flags never hide anything.
 export const MODULE_WORDS = {
   "/expenses/admin": ["EXPENSE"],
+  "/my-expenses": ["EXPENSE"],
+  "/my-assets": ["ASSET"],
+  "/my-offboarding": ["OFFBOARD"],
   "/offboarding": ["OFFBOARD"],
   "/reports": ["REPORT"],
   "/manager/approvals": ["APPROVAL"],

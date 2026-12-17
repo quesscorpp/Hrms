@@ -202,7 +202,7 @@ function ReasonModal({
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Document review"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -227,7 +227,7 @@ function ReasonModal({
           {label}
           {required && <span className="text-red-400"> *</span>}
         </label>
-        <textarea
+        <textarea aria-label={label}
           rows={4}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -458,7 +458,7 @@ export default function DocumentVerificationPage() {
                   size={16}
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
                 />
-                <input
+                <input aria-label="Search name or document"
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}

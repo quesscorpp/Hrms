@@ -66,3 +66,78 @@ export function TableRowsSkeleton({ rows = 3, cols = 3 }) {
     </tr>
   ));
 }
+
+// ---------- T-8.1 / T-4.1 / T-5.x extra skeletons (all announce "loading" to screen readers) ----------
+export function SkeletonRegion({ label = "Loading", children }) {
+  return (
+    <div role="status" aria-busy="true" aria-live="polite">
+      <span className="sr-only">{label}...</span>
+      {children}
+    </div>
+  );
+}
+
+// list of rows/cards (payslips, claims, offboarding)
+export function ListSkeleton({ rows = 4, label = "Loading" }) {
+  return (
+    <SkeletonRegion label={label}>
+      <div className="space-y-3">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="rounded-xl border border-white/10 bg-white/5 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+            <Skeleton className="mt-3 h-3 w-2/3" />
+          </div>
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+// grid of cards (My Assets, tax meters)
+export function CardGridSkeleton({ cards = 3, label = "Loading" }) {
+  return (
+    <SkeletonRegion label={label}>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: cards }).map((_, i) => (
+          <div key={i} className="rounded-xl border border-white/10 bg-white/5 p-4">
+            <Skeleton className="h-4 w-1/2" />
+            <Skeleton className="mt-3 h-2.5 w-full" />
+            <Skeleton className="mt-3 h-3 w-3/4" />
+          </div>
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+// report: chart block + table rows
+export function ReportSkeleton() {
+  return (
+    <SkeletonRegion label="Loading report">
+      <div className="mb-4 rounded-2xl border border-white/10 p-4">
+        <Skeleton className="mb-3 h-4 w-40" />
+        <Skeleton className="h-52 w-full" />
+      </div>
+      <div className="rounded-2xl border border-white/10 p-4">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} className="mb-2 h-8 w-full" />
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+export function CalendarSkeleton() {
+  return (
+    <SkeletonRegion label="Loading calendar">
+      <div className="grid grid-cols-7 gap-1">
+        {Array.from({ length: 35 }).map((_, i) => (
+          <Skeleton key={i} className="h-16 w-full sm:h-24" />
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}

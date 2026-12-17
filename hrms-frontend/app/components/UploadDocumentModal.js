@@ -101,7 +101,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Upload document"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -130,7 +130,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs text-slate-400">Belongs to</label>
-              <select
+              <select aria-label="Belongs to"
                 name="ownerType"
                 value={form.ownerType}
                 onChange={handleChange}
@@ -142,7 +142,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
             </div>
             <div>
               <label className="mb-1.5 block text-xs text-slate-400">Document type</label>
-              <select
+              <select aria-label="Document type"
                 name="docType"
                 value={form.docType}
                 onChange={handleChange}
@@ -159,7 +159,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
 
           <div>
             <label className="mb-1.5 block text-xs text-slate-400">Full name</label>
-            <input
+            <input aria-label="Full name"
               name="ownerName"
               value={form.ownerName}
               onChange={handleChange}
@@ -171,7 +171,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
 
           <div>
             <label className="mb-1.5 block text-xs text-slate-400">Email</label>
-            <input
+            <input aria-label="Email"
               type="email"
               name="email"
               value={form.email}
@@ -198,7 +198,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
             >
               <Upload size={22} className="text-sky-400" />
               <p className="mt-2 text-sm text-slate-200">Drag a file here, or click to choose</p>
-              <input
+              <input aria-label="Document file"
                 ref={inputRef}
                 type="file"
                 hidden

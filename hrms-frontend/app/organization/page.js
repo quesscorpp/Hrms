@@ -165,7 +165,7 @@ export default function OrganizationPage() {
             <label className="mb-2 block text-sm text-slate-300">
               Company Name
             </label>
-            <input
+            <input aria-label="Company Name"
               type="text"
               name="companyName"
               value={formData.companyName}
@@ -180,7 +180,7 @@ export default function OrganizationPage() {
             <label className="mb-2 block text-sm text-slate-300">
               Super Admin Email
             </label>
-            <input
+            <input aria-label="Super Admin Email"
               type="email"
               name="contactEmail"
               value={formData.contactEmail}
@@ -238,7 +238,7 @@ export default function OrganizationPage() {
             <label className="mb-2 block text-sm text-slate-300">
               Or paste a logo URL (optional)
             </label>
-            <input
+            <input aria-label="Logo URL"
               type="text"
               name="logoUrl"
               value={formData.logoUrl}
@@ -249,7 +249,7 @@ export default function OrganizationPage() {
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
-            <input
+            <input aria-label="Street"
               type="text"
               name="street"
               value={formData.street}
@@ -257,7 +257,7 @@ export default function OrganizationPage() {
               placeholder="Street"
               className={inputClass}
             />
-            <input
+            <input aria-label="City"
               type="text"
               name="city"
               value={formData.city}
@@ -265,7 +265,7 @@ export default function OrganizationPage() {
               placeholder="City"
               className={inputClass}
             />
-            <input
+            <input aria-label="State"
               type="text"
               name="state"
               value={formData.state}
@@ -273,7 +273,7 @@ export default function OrganizationPage() {
               placeholder="State"
               className={inputClass}
             />
-            <input
+            <input aria-label="Country"
               type="text"
               name="country"
               value={formData.country}
@@ -281,7 +281,7 @@ export default function OrganizationPage() {
               placeholder="Country"
               className={inputClass}
             />
-            <input
+            <input aria-label="Pincode"
               type="text"
               name="pincode"
               value={formData.pincode}

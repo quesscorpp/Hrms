@@ -16,7 +16,11 @@ const getKey = () => {
 
 const getThemeSnapshot = () => {
   try {
-    return localStorage.getItem(getKey()) || "dark";
+    // T-08: no saved choice yet -> follow the device (system) setting
+    return (
+      localStorage.getItem(getKey()) ||
+      (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark")
+    );
   } catch {
     return "dark";
   }
@@ -27,10 +31,13 @@ const getServerThemeSnapshot = () => "dark";
 const subscribeToTheme = (callback) => {
   window.addEventListener("storage", callback);
   window.addEventListener("theme-change", callback);
+  const mq = window.matchMedia?.("(prefers-color-scheme: light)");
+  mq?.addEventListener?.("change", callback);
 
   return () => {
     window.removeEventListener("storage", callback);
     window.removeEventListener("theme-change", callback);
+    mq?.removeEventListener?.("change", callback);
   };
 };
 

@@ -139,7 +139,7 @@ export default function AddUserPage() {
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
             <label className="mb-2 block text-sm text-slate-300">Full Name</label>
-            <input
+            <input aria-label="Full Name"
               type="text"
               name="name"
               value={formData.name}
@@ -152,7 +152,7 @@ export default function AddUserPage() {
 
           <div>
             <label className="mb-2 block text-sm text-slate-300">Email</label>
-            <input
+            <input aria-label="Email"
               type="email"
               name="email"
               value={formData.email}
@@ -166,7 +166,7 @@ export default function AddUserPage() {
           <div>
             <label className="mb-2 block text-sm text-slate-300">Password</label>
             <div className="relative">
-              <input
+              <input aria-label="Password"
                 type={showPassword ? "text" : "password"}
                 name="password"
                 value={formData.password}
@@ -209,7 +209,7 @@ export default function AddUserPage() {
 
           <div>
             <label className="mb-2 block text-sm text-slate-300">Role</label>
-            <select
+            <select aria-label="Role"
               name="role"
               value={formData.role}
               onChange={handleChange}
