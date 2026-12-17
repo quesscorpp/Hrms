@@ -89,7 +89,7 @@ resource "aws_ecs_service" "this" {
   # The CD pipeline (R-05) registers new task definition revisions and
   # points the service at them. Terraform must not undo that.
   lifecycle {
-    ignore_changes = [task_definition]
+    ignore_changes = [task_definition, desired_count]
   }
 
   tags = var.tags
