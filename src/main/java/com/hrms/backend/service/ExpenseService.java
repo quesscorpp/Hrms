@@ -3,6 +3,7 @@ package com.hrms.backend.service;
 import com.hrms.backend.entity.AuditLog;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.ExpenseClaim;
+import com.hrms.backend.exception.StrictWorkTimeException;
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.ExpenseClaimRepository;
@@ -89,7 +90,7 @@ public class ExpenseService {
         auditLogRepository.save(new AuditLog(
                 "EXPENSE_SUBMITTED", "ExpenseClaim", saved.getId(), resolveActor(actor),
                 "Submitted claim '" + saved.getTitle() + "' amount=" + saved.getAmount() + " " + saved.getCurrency()));
-        return saved;
+        return enrichClaimMetadata(saved);
     }
 
     @Transactional
@@ -121,7 +122,7 @@ public class ExpenseService {
             auditLogRepository.save(new AuditLog(
                     "EXPENSE_RECEIPT_UPLOADED", "ExpenseClaim", saved.getId(), resolveActor(actor),
                     "Uploaded receipt for claimId=" + saved.getId()));
-            return enrichEmployeeName(saved);
+            return enrichClaimMetadata(saved);
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to store receipt: " + ex.getMessage());
         }
@@ -157,32 +158,36 @@ public class ExpenseService {
     @Transactional
     public ExpenseClaim approveClaim(Long claimId, String comment, String actor) {
         ExpenseClaim claim = getClaim(claimId);
+        assertNotSelfAction(claim, actor);
+
         String prevStatus = claim.getStatus();
         String trimmedComment = (comment != null && !comment.isBlank()) ? comment.trim() : null;
         String suffix = trimmedComment != null ? " | comment=" + trimmedComment : "";
+        String resolvedActor = resolveActor(actor);
+        LocalDateTime now = LocalDateTime.now();
 
         if ("PENDING".equalsIgnoreCase(prevStatus)) {
             claim.setStatus("MANAGER_APPROVED");
-            claim.setManagerApprovedBy(resolveActor(actor));
-            claim.setManagerApprovedAt(LocalDateTime.now());
-            claim.setUpdatedAt(LocalDateTime.now());
+            claim.setManagerApprovedBy(resolvedActor);
+            claim.setManagerApprovedAt(now);
+            claim.setUpdatedAt(now);
             ExpenseClaim saved = expenseClaimRepository.save(claim);
             auditLogRepository.save(new AuditLog(
-                    "EXPENSE_MANAGER_APPROVED", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                    "EXPENSE_MANAGER_APPROVED", "ExpenseClaim", saved.getId(), resolvedActor,
                     "Approved claimId=" + saved.getId() + suffix, "PENDING", "MANAGER_APPROVED"));
-            return enrichEmployeeName(saved);
+            return enrichClaimMetadata(saved);
         }
 
         if ("MANAGER_APPROVED".equalsIgnoreCase(prevStatus)) {
             claim.setStatus("FINANCE_APPROVED");
-            claim.setFinanceApprovedBy(resolveActor(actor));
-            claim.setFinanceApprovedAt(LocalDateTime.now());
-            claim.setUpdatedAt(LocalDateTime.now());
+            claim.setFinanceApprovedBy(resolvedActor);
+            claim.setFinanceApprovedAt(now);
+            claim.setUpdatedAt(now);
             ExpenseClaim saved = expenseClaimRepository.save(claim);
             auditLogRepository.save(new AuditLog(
-                    "EXPENSE_FINANCE_APPROVED", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                    "EXPENSE_FINANCE_APPROVED", "ExpenseClaim", saved.getId(), resolvedActor,
                     "Finance approved claimId=" + saved.getId() + suffix, "MANAGER_APPROVED", "FINANCE_APPROVED"));
-            return enrichEmployeeName(saved);
+            return enrichClaimMetadata(saved);
         }
 
         throw new ResponseStatusException(
@@ -194,66 +199,78 @@ public class ExpenseService {
     @Transactional
     public ExpenseClaim managerApprove(Long claimId, String actor) {
         ExpenseClaim claim = getClaim(claimId);
+        assertNotSelfAction(claim, actor);
+
         if (!"PENDING".equalsIgnoreCase(claim.getStatus())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Manager approval requires status PENDING, but current status is " + claim.getStatus());
         }
+        String resolvedActor = resolveActor(actor);
+        LocalDateTime now = LocalDateTime.now();
         claim.setStatus("MANAGER_APPROVED");
-        claim.setManagerApprovedBy(resolveActor(actor));
-        claim.setManagerApprovedAt(LocalDateTime.now());
-        claim.setUpdatedAt(LocalDateTime.now());
+        claim.setManagerApprovedBy(resolvedActor);
+        claim.setManagerApprovedAt(now);
+        claim.setUpdatedAt(now);
 
         ExpenseClaim saved = expenseClaimRepository.save(claim);
         auditLogRepository.save(new AuditLog(
-                "EXPENSE_MANAGER_APPROVED", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                "EXPENSE_MANAGER_APPROVED", "ExpenseClaim", saved.getId(), resolvedActor,
                 "Manager approved claimId=" + saved.getId(), "PENDING", "MANAGER_APPROVED"));
-        return enrichEmployeeName(saved);
+        return enrichClaimMetadata(saved);
     }
 
     // Strict State Machine: MANAGER_APPROVED -> FINANCE_APPROVED
     @Transactional
     public ExpenseClaim financeApprove(Long claimId, String actor) {
         ExpenseClaim claim = getClaim(claimId);
+        assertNotSelfAction(claim, actor);
+
         if (!"MANAGER_APPROVED".equalsIgnoreCase(claim.getStatus())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Finance approval requires status MANAGER_APPROVED, but current status is " + claim.getStatus());
         }
+        String resolvedActor = resolveActor(actor);
+        LocalDateTime now = LocalDateTime.now();
         claim.setStatus("FINANCE_APPROVED");
-        claim.setFinanceApprovedBy(resolveActor(actor));
-        claim.setFinanceApprovedAt(LocalDateTime.now());
-        claim.setUpdatedAt(LocalDateTime.now());
+        claim.setFinanceApprovedBy(resolvedActor);
+        claim.setFinanceApprovedAt(now);
+        claim.setUpdatedAt(now);
 
         ExpenseClaim saved = expenseClaimRepository.save(claim);
         auditLogRepository.save(new AuditLog(
-                "EXPENSE_FINANCE_APPROVED", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                "EXPENSE_FINANCE_APPROVED", "ExpenseClaim", saved.getId(), resolvedActor,
                 "Finance approved claimId=" + saved.getId(), "MANAGER_APPROVED", "FINANCE_APPROVED"));
-        return enrichEmployeeName(saved);
+        return enrichClaimMetadata(saved);
     }
 
     // Strict State Machine: FINANCE_APPROVED -> PAID
     @Transactional
     public ExpenseClaim markPaid(Long claimId, String paymentReference, String actor) {
         ExpenseClaim claim = getClaim(claimId);
+        assertNotSelfAction(claim, actor);
+
         if (!"FINANCE_APPROVED".equalsIgnoreCase(claim.getStatus())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Reimbursement payment requires status FINANCE_APPROVED, but current status is " + claim.getStatus());
         }
+        String resolvedActor = resolveActor(actor);
+        LocalDateTime now = LocalDateTime.now();
         claim.setStatus("PAID");
-        claim.setPaidBy(resolveActor(actor));
-        claim.setPaidAt(LocalDateTime.now());
+        claim.setPaidBy(resolvedActor);
+        claim.setPaidAt(now);
         claim.setPaymentReference(paymentReference != null && !paymentReference.isBlank()
                 ? paymentReference.trim() : "PAY-" + claim.getId());
-        claim.setUpdatedAt(LocalDateTime.now());
+        claim.setUpdatedAt(now);
 
         ExpenseClaim saved = expenseClaimRepository.save(claim);
         auditLogRepository.save(new AuditLog(
-                "EXPENSE_PAID", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                "EXPENSE_PAID", "ExpenseClaim", saved.getId(), resolvedActor,
                 "Marked claimId=" + saved.getId() + " PAID (ref=" + saved.getPaymentReference() + ")",
                 "FINANCE_APPROVED", "PAID"));
-        return enrichEmployeeName(saved);
+        return enrichClaimMetadata(saved);
     }
 
     // Mandatory rejection comment from any non-terminal state
@@ -263,6 +280,8 @@ public class ExpenseService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Rejection comment/reason is mandatory");
         }
         ExpenseClaim claim = getClaim(claimId);
+        assertNotSelfAction(claim, actor);
+
         String prevStatus = claim.getStatus();
         if ("PAID".equalsIgnoreCase(prevStatus) || "REJECTED".equalsIgnoreCase(prevStatus)) {
             throw new ResponseStatusException(
@@ -270,18 +289,20 @@ public class ExpenseService {
                     "Cannot reject expense claim in status " + prevStatus);
         }
 
+        String resolvedActor = resolveActor(actor);
+        LocalDateTime now = LocalDateTime.now();
         claim.setStatus("REJECTED");
         claim.setRejectionReason(reason.trim());
-        claim.setRejectedBy(resolveActor(actor));
-        claim.setRejectedAt(LocalDateTime.now());
-        claim.setUpdatedAt(LocalDateTime.now());
+        claim.setRejectedBy(resolvedActor);
+        claim.setRejectedAt(now);
+        claim.setUpdatedAt(now);
 
         ExpenseClaim saved = expenseClaimRepository.save(claim);
         auditLogRepository.save(new AuditLog(
-                "EXPENSE_REJECTED", "ExpenseClaim", saved.getId(), resolveActor(actor),
+                "EXPENSE_REJECTED", "ExpenseClaim", saved.getId(), resolvedActor,
                 "Rejected claimId=" + saved.getId() + " | reason=" + saved.getRejectionReason(),
                 prevStatus, "REJECTED"));
-        return enrichEmployeeName(saved);
+        return enrichClaimMetadata(saved);
     }
 
     @Transactional(readOnly = true)
@@ -300,26 +321,57 @@ public class ExpenseService {
         } else {
             claims = expenseClaimRepository.findAllByOrderByCreatedAtDesc();
         }
-        return enrichEmployeeNames(claims);
+        return enrichClaimsMetadata(claims);
     }
 
     @Transactional(readOnly = true)
     public ExpenseClaim getClaim(Long id) {
         ExpenseClaim claim = expenseClaimRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Expense claim not found: " + id));
-        return enrichEmployeeName(claim);
+        return enrichClaimMetadata(claim);
     }
 
-    private ExpenseClaim enrichEmployeeName(ExpenseClaim claim) {
-        if (claim == null || claim.getEmployeeId() == null) {
-            return claim;
+    private void assertNotSelfAction(ExpenseClaim claim, String actor) {
+        if (claim == null || claim.getEmployeeId() == null || actor == null || actor.isBlank()) {
+            return;
         }
-        employeeRepository.findById(claim.getEmployeeId())
-                .ifPresent(emp -> claim.setEmployeeName(emp.getFullName()));
+        String normalizedActor = actor.trim();
+        if ("SYSTEM".equalsIgnoreCase(normalizedActor)) {
+            return;
+        }
+
+        employeeRepository.findFirstByEmailIgnoreCase(normalizedActor).ifPresent(self -> {
+            if (claim.getEmployeeId().equals(self.getId())) {
+                throw new StrictWorkTimeException(
+                        HttpStatus.FORBIDDEN,
+                        "SELF_APPROVAL_FORBIDDEN",
+                        "You cannot approve or reject your own expense claim");
+            }
+        });
+
+        employeeRepository.findById(claim.getEmployeeId()).ifPresent(owner -> {
+            if (owner.getEmail() != null && owner.getEmail().trim().equalsIgnoreCase(normalizedActor)) {
+                throw new StrictWorkTimeException(
+                        HttpStatus.FORBIDDEN,
+                        "SELF_APPROVAL_FORBIDDEN",
+                        "You cannot approve or reject your own expense claim");
+            }
+        });
+    }
+
+    private ExpenseClaim enrichClaimMetadata(ExpenseClaim claim) {
+        if (claim == null) {
+            return null;
+        }
+        if (claim.getEmployeeId() != null) {
+            employeeRepository.findById(claim.getEmployeeId())
+                    .ifPresent(emp -> claim.setEmployeeName(emp.getFullName()));
+        }
+        applyReviewerFields(claim, new HashMap<>());
         return claim;
     }
 
-    private List<ExpenseClaim> enrichEmployeeNames(List<ExpenseClaim> claims) {
+    private List<ExpenseClaim> enrichClaimsMetadata(List<ExpenseClaim> claims) {
         if (claims == null || claims.isEmpty()) {
             return claims;
         }
@@ -327,21 +379,79 @@ public class ExpenseService {
                 .map(ExpenseClaim::getEmployeeId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        if (ids.isEmpty()) {
-            return claims;
-        }
         Map<Long, String> namesById = new HashMap<>();
-        for (Employee emp : employeeRepository.findAllById(ids)) {
-            if (emp != null && emp.getId() != null) {
-                namesById.put(emp.getId(), emp.getFullName());
+        if (!ids.isEmpty()) {
+            for (Employee emp : employeeRepository.findAllById(ids)) {
+                if (emp != null && emp.getId() != null) {
+                    namesById.put(emp.getId(), emp.getFullName());
+                }
             }
         }
+        Map<String, String> reviewerNameCache = new HashMap<>();
         for (ExpenseClaim claim : claims) {
             if (claim.getEmployeeId() != null && namesById.containsKey(claim.getEmployeeId())) {
                 claim.setEmployeeName(namesById.get(claim.getEmployeeId()));
             }
+            applyReviewerFields(claim, reviewerNameCache);
         }
         return claims;
+    }
+
+    private void applyReviewerFields(ExpenseClaim claim, Map<String, String> reviewerNameCache) {
+        String reviewerRaw = null;
+        LocalDateTime reviewedAt = null;
+        String status = claim.getStatus() != null ? claim.getStatus().toUpperCase(Locale.ROOT) : "";
+
+        if ("REJECTED".equals(status)) {
+            reviewerRaw = claim.getRejectedBy();
+            reviewedAt = claim.getRejectedAt();
+        } else if ("PAID".equals(status)) {
+            reviewerRaw = firstNonBlank(claim.getPaidBy(), claim.getFinanceApprovedBy(), claim.getManagerApprovedBy());
+            reviewedAt = firstNonNull(claim.getPaidAt(), claim.getFinanceApprovedAt(), claim.getManagerApprovedAt());
+        } else if ("FINANCE_APPROVED".equals(status)) {
+            reviewerRaw = firstNonBlank(claim.getFinanceApprovedBy(), claim.getManagerApprovedBy());
+            reviewedAt = firstNonNull(claim.getFinanceApprovedAt(), claim.getManagerApprovedAt());
+        } else if ("MANAGER_APPROVED".equals(status)) {
+            reviewerRaw = claim.getManagerApprovedBy();
+            reviewedAt = claim.getManagerApprovedAt();
+        }
+
+        claim.setReviewedBy(resolveDisplayName(reviewerRaw, reviewerNameCache));
+        claim.setReviewedAt(reviewedAt);
+    }
+
+    private String resolveDisplayName(String actorIdentifier, Map<String, String> cache) {
+        if (actorIdentifier == null || actorIdentifier.isBlank()) {
+            return null;
+        }
+        String key = actorIdentifier.trim().toLowerCase(Locale.ROOT);
+        if (cache.containsKey(key)) {
+            return cache.get(key);
+        }
+        String displayName = employeeRepository.findFirstByEmailIgnoreCase(actorIdentifier.trim())
+                .map(Employee::getFullName)
+                .filter(name -> name != null && !name.isBlank())
+                .orElse(actorIdentifier.trim());
+        cache.put(key, displayName);
+        return displayName;
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v;
+            }
+        }
+        return null;
+    }
+
+    private LocalDateTime firstNonNull(LocalDateTime... values) {
+        for (LocalDateTime v : values) {
+            if (v != null) {
+                return v;
+            }
+        }
+        return null;
     }
 
     private String resolveActor(String actor) {

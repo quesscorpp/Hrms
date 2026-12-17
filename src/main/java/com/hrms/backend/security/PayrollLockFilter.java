@@ -103,6 +103,7 @@ public class PayrollLockFilter extends OncePerRequestFilter {
                 || (uri.startsWith("/api/v1/payroll")
                     && !uri.startsWith("/api/v1/payroll/calculate-single")
                     && !uri.startsWith("/api/v1/payroll/batches")
+                    && !uri.startsWith("/api/v1/payroll/draft")
                     && !uri.startsWith("/api/v1/payroll/freeze")
                     && !uri.startsWith("/api/v1/payroll/jobs"));
 
