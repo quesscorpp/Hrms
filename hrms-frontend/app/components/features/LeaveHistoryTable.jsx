@@ -121,7 +121,7 @@ export default function LeaveHistoryTable({ employeeId, refreshKey = 0 }) {
         </div>
 
         <div className="flex gap-2">
-          <select
+          <select aria-label="Status filter"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
             className="rounded-lg border border-white/15 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-sky-500"

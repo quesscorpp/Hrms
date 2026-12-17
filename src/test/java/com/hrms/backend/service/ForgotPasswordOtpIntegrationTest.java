@@ -73,8 +73,8 @@ class ForgotPasswordOtpIntegrationTest {
     }
 
     @Test
-    void fullOtpForgotPasswordFlowSupportsPreferredEmailAndUpdatesPassword() {
-        String preferredEmail = "personal.inbox@example.com";
+    void fullOtpForgotPasswordFlowSupportsMatchingPreferredEmailAndUpdatesPassword() {
+        String preferredEmail = "OTP.USER@HRMS.TEST";
 
         ResponseEntity<ForgotPasswordOtpService.SendOtpResponse> sendResp = otpController.sendOtp(Map.of(
                 "email", accountEmail,
@@ -82,7 +82,7 @@ class ForgotPasswordOtpIntegrationTest {
         ));
         assertEquals(HttpStatus.OK, sendResp.getStatusCode());
         assertNotNull(sendResp.getBody());
-        assertEquals(preferredEmail, sendResp.getBody().sentTo());
+        assertEquals(accountEmail, sendResp.getBody().sentTo());
         assertEquals(10, sendResp.getBody().expiresInMinutes());
 
         String generatedOtp = otpService.getActiveOtpForTest(accountEmail);
@@ -122,6 +122,16 @@ class ForgotPasswordOtpIntegrationTest {
                 "password", "NewPass@456"
         ));
         assertEquals(HttpStatus.OK, loginResp.getStatusCode());
+    }
+
+    @Test
+    void mismatchedPreferredEmailReturns403() {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
+                otpController.sendOtp(Map.of(
+                        "email", accountEmail,
+                        "preferredEmail", "personal.inbox@example.com"
+                )));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
 
     @Test

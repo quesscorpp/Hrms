@@ -37,6 +37,7 @@ import {
   Timer,
   PackageCheck,
   DoorOpen,
+  FolderOpen,
 } from "lucide-react";
 import { logoutUser } from "../../services/authService";
 import { getPendingCount } from "../../services/documentService";
@@ -48,6 +49,13 @@ export default function Sidebar() {
   const [role, setRole] = useState("");
   const [pendingDocs, setPendingDocs] = useState(0);
   const pathname = usePathname();
+
+  // T-06: the bottom navigation bar's "More" button opens this drawer
+  useEffect(() => {
+    const open = () => setIsOpen(true);
+    window.addEventListener("hrms:open-sidebar", open);
+    return () => window.removeEventListener("hrms:open-sidebar", open);
+  }, []);
   const featureFlags = useMyFeatureFlags(); // S-9.1: modules the Super Admin switched off disappear live
 
   useEffect(() => {
@@ -112,6 +120,7 @@ export default function Sidebar() {
     { name: "My Requests", href: "/my-requests", icon: Timer, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
     { name: "My Assets", href: "/my-assets", icon: PackageCheck, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
     { name: "My Expenses", href: "/my-expenses", icon: Receipt, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
+    { name: "My Documents", href: "/my-documents", icon: FolderOpen, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
     { name: "My Offboarding", href: "/my-offboarding", icon: DoorOpen, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN", "FINANCE_ADMIN"] },
     { name: "Holidays", href: "/holidays", icon: PartyPopper, roles: ALL },
     { name: "My Profile", href: "/profile", icon: UserCircle, roles: ["MANAGER", "EMPLOYEE", "HR_ADMIN"] },

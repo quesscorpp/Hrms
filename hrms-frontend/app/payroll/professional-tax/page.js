@@ -260,7 +260,7 @@ export default function ProfessionalTaxPage() {
           <div className="grid gap-4 md:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs text-slate-400">State</label>
-              <input list="pt-states" value={form.state}
+              <input aria-label="State" list="pt-states" value={form.state}
                 onChange={(e) => setForm({ ...form, state: e.target.value })}
                 placeholder="e.g. Karnataka" className={inputClass} />
               <datalist id="pt-states">
@@ -271,29 +271,29 @@ export default function ProfessionalTaxPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-400">From salary (₹)</label>
-              <input type="number" min="0" value={form.minSalary}
+              <input aria-label="From salary (₹)" type="number" min="0" value={form.minSalary}
                 onChange={(e) => setForm({ ...form, minSalary: e.target.value })} className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-400">To salary (₹) - empty = no limit</label>
-              <input type="number" min="0" value={form.maxSalary}
+              <input aria-label="To salary (₹)" type="number" min="0" value={form.maxSalary}
                 onChange={(e) => setForm({ ...form, maxSalary: e.target.value })} className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-400">Monthly tax (₹)</label>
-              <input type="number" min="0" value={form.monthlyTax}
+              <input aria-label="Monthly tax (₹)" type="number" min="0" value={form.monthlyTax}
                 onChange={(e) => setForm({ ...form, monthlyTax: e.target.value })} className={inputClass} />
             </div>
           </div>
           <div className="mt-4 grid gap-4 md:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs text-slate-400">Effective from (date)</label>
-              <input type="date" value={form.effectiveFrom}
+              <input aria-label="Effective from (date)" type="date" value={form.effectiveFrom}
                 onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} className={inputClass} />
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-400">Effective to (empty = no end)</label>
-              <input type="date" value={form.effectiveTo}
+              <input aria-label="Effective to" type="date" value={form.effectiveTo}
                 onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} className={inputClass} />
             </div>
           </div>
@@ -324,7 +324,7 @@ export default function ProfessionalTaxPage() {
       <div className="rounded-2xl border border-white/10 bg-white/5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
           <h2 className="font-semibold text-slate-100">Slabs ({visible.length})</h2>
-          <select
+          <select aria-label="Filter by state"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
             className="rounded-xl border border-white/10 bg-slate-900/60 px-3 py-2 text-sm text-white outline-none focus:border-sky-500"

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Alert from "./Alert.jsx";
 import SecureDocumentPreview from "./SecureDocumentPreview.jsx";
+import { ListSkeleton } from "../Skeleton.js";
 import PayslipTrendChart from "./PayslipTrendChart.jsx";
 import { useToast } from "./ToastProvider.jsx";
 import {
@@ -107,7 +108,7 @@ export default function EmployeePayslipHistory({ employeeId }) {
 
       {/* T-26 phones: one card per payslip (the wide table is only for tablets and computers) */}
       <div className="space-y-3 md:hidden">
-        {loading && <p className="py-8 text-center text-sm text-slate-400">Loading payslips...</p>}
+        {loading && <ListSkeleton rows={3} label="Loading payslips" />}
         {!loading && payslips.length === 0 && (
           <div className="rounded-xl border border-white/10 px-4 py-10 text-center">
             <p className="text-3xl">🧾</p>
@@ -127,8 +128,8 @@ export default function EmployeePayslipHistory({ employeeId }) {
                 <div><dt className="text-slate-400">Deductions</dt><dd className="text-slate-200">{formatMoney(p.deductions)}</dd></div>
               </dl>
               <div className="grid grid-cols-2 gap-2">
-                <button onClick={() => openPdf(p)} className="rounded-lg bg-slate-800 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10">View</button>
-                <button onClick={() => download(p)} disabled={busyId !== null} className="rounded-lg bg-sky-500 py-2.5 text-sm font-medium text-white hover:bg-sky-600 disabled:opacity-50">
+                <button onClick={() => openPdf(p)} aria-label={`View payslip ${formatPeriod(p.month)}`} className="rounded-lg bg-slate-800 py-2.5 text-sm font-medium text-slate-200 hover:bg-white/10">View</button>
+                <button onClick={() => download(p)} disabled={busyId !== null} aria-label={`Download payslip ${formatPeriod(p.month)}`} className="rounded-lg bg-sky-500 py-2.5 text-sm font-medium text-white hover:bg-sky-600 disabled:opacity-50">
                   {busyId === `dl-${p.id}` ? "Preparing..." : "Download"}
                 </button>
               </div>
@@ -138,9 +139,10 @@ export default function EmployeePayslipHistory({ employeeId }) {
 
       <div className="hidden overflow-x-auto rounded-lg border border-white/10 md:block">
         <table className="min-w-full text-left text-sm">
+          <caption className="sr-only">Past payslips</caption>
           <thead className="bg-[#0f1a2e] text-xs uppercase text-slate-400">
             <tr>
-              <th className="px-4 py-3">Month</th>
+              <th scope="col" className="px-4 py-3">Month</th>
               <th className="px-4 py-3 text-right">Gross</th>
               <th className="px-4 py-3 text-right">Deductions</th>
               <th className="px-4 py-3 text-right">Net Pay</th>
@@ -150,9 +152,7 @@ export default function EmployeePayslipHistory({ employeeId }) {
           <tbody className="divide-y divide-white/10">
             {loading && (
               <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
-                  Loading payslips...
-                </td>
+                <td colSpan={5} className="px-4 py-6"><ListSkeleton rows={3} label="Loading payslips" /></td>
               </tr>
             )}
             {!loading && payslips.length === 0 && (

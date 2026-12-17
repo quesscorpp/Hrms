@@ -233,8 +233,24 @@ public class OvertimeService {
 
     @Transactional(readOnly = true)
     public List<OtRequest> listRequests(String status, Long employeeId) {
-        if (employeeId != null) {
-            List<OtRequest> items = otRepository.findByEmployee_IdOrderByOtDateDesc(employeeId);
+        return listRequests(status, employeeId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<OtRequest> listRequests(String status, Long employeeId, Authentication auth) {
+        Long effectiveEmployeeId = employeeId;
+        if (auth != null && !hasAnyRole(auth, "ROLE_MANAGER", "ROLE_HR_ADMIN", "ROLE_SUPER_ADMIN")) {
+            Optional<Employee> self = auth.getName() != null
+                    ? employeeRepository.findFirstByEmailIgnoreCase(auth.getName())
+                    : Optional.empty();
+            if (self.isEmpty()) {
+                return List.of();
+            }
+            effectiveEmployeeId = self.get().getId();
+        }
+
+        if (effectiveEmployeeId != null) {
+            List<OtRequest> items = otRepository.findByEmployee_IdOrderByOtDateDesc(effectiveEmployeeId);
             if (status != null && !status.isBlank()) {
                 return items.stream()
                         .filter(r -> status.trim().equalsIgnoreCase(r.getStatus()))

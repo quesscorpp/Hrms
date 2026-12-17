@@ -207,7 +207,7 @@ useEffect(() => {
             Enter your Employee ID to use attendance.
           </p>
           <div className="flex gap-2">
-            <input
+            <input aria-label="Employee ID"
               value={idInput}
               onChange={(e) => setIdInput(e.target.value)}
               placeholder="Employee ID (e.g. 1)"

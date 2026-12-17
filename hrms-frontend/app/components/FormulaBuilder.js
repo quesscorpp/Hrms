@@ -118,7 +118,7 @@ export default function FormulaBuilder({ open, title, variables, initial = "", o
 
         <p className="mb-2 text-xs uppercase tracking-wide text-slate-400">Number</p>
         <div className="mb-5 flex gap-2">
-          <input
+          <input aria-label="Value"
             type="number"
             min="0"
             step="any"

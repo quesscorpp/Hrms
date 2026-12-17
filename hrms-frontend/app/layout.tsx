@@ -11,7 +11,8 @@ const themeScript = `
 (function () {
   try {
     var email = JSON.parse(localStorage.getItem("user") || "{}").email;
-    var theme = localStorage.getItem(email ? "theme:" + email : "theme") || "dark";
+    var saved = localStorage.getItem(email ? "theme:" + email : "theme");
+    var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     document.documentElement.setAttribute("data-theme", theme);
   } catch (e) {
     document.documentElement.setAttribute("data-theme", "dark");

@@ -195,7 +195,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Shift form"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -228,7 +228,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
         <div className="space-y-4">
           <div>
             <label className="mb-1.5 block text-xs text-slate-400">Shift name</label>
-            <input
+            <input aria-label="Shift name"
               name="name"
               value={form.name}
               onChange={handleChange}
@@ -243,7 +243,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1.5 block text-xs text-slate-400">Start time</label>
-              <input
+              <input aria-label="Start time"
                 type="time"
                 name="startTime"
                 value={form.startTime}
@@ -254,7 +254,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
             </div>
             <div>
               <label className="mb-1.5 block text-xs text-slate-400">End time</label>
-              <input
+              <input aria-label="End time"
                 type="time"
                 name="endTime"
                 value={form.endTime}
@@ -269,7 +269,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
             <label className="mb-1.5 block text-xs text-slate-400">
               Break duration (minutes)
             </label>
-            <input
+            <input aria-label="Break duration (minutes)"
               type="number"
               name="breakMinutes"
               value={form.breakMinutes}
@@ -287,7 +287,7 @@ export default function ShiftFormModal({ shift, onClose, onSaved }) {
             <label className="mb-1.5 block text-xs text-slate-400">
               Grace period (minutes allowed after start time before &quot;Late&quot;)
             </label>
-            <input
+            <input aria-label="Grace minutes"
               type="number"
               name="graceMinutes"
               value={form.graceMinutes}

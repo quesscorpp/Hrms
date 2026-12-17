@@ -255,7 +255,7 @@ export default function RecruitmentPage() {
               size={16}
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
             />
-            <input
+            <input aria-label="Search name or email"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -264,7 +264,7 @@ export default function RecruitmentPage() {
             />
           </div>
 
-          <select
+          <select aria-label="Job filter"
             value={jobFilter}
             onChange={(e) => setJobFilter(e.target.value)}
             className="rounded-xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-sm text-slate-100 outline-none focus:border-sky-500"
@@ -427,7 +427,7 @@ export default function RecruitmentPage() {
           className="fixed inset-0 z-[70] flex justify-end bg-black/60 backdrop-blur-sm"
           onClick={() => setSelectedId(null)}
         >
-          <div
+          <div role="dialog" aria-modal="true" aria-label="Candidate details"
             className="h-full w-full max-w-md overflow-y-auto border-l border-white/10 bg-[#0b1020] p-6"
             onClick={(e) => e.stopPropagation()}
           >
@@ -462,7 +462,7 @@ export default function RecruitmentPage() {
               <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-slate-500">
                 Stage
               </label>
-              <select
+              <select aria-label="Stage"
                 value={selected.status}
                 onChange={(e) => moveCandidate(selected.id, e.target.value)}
                 className="w-full rounded-xl border border-white/10 bg-slate-900/60 px-4 py-3 text-sm text-white outline-none focus:border-sky-500"

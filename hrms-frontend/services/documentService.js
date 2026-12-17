@@ -1,4 +1,4 @@
-import { request, formatDate } from "./api";
+import { request, formatDate, fetchBlobUrl } from "./api";
 import { ENDPOINTS } from "./endpoints";
 
 // Naresh's Document entity -> the shape the Documents page uses.
@@ -17,6 +17,8 @@ const normalize = (d) => ({
   uploadedOn: formatDate(d.uploadedOn || d.uploadedAt || d.createdAt),
   status: (d.status || "PENDING").toUpperCase(),
   remarks: d.remarks || d.rejectionReason || "",
+  scanStatus: String(d.scanStatus || "").toUpperCase(), // SCANNING | CLEAN | INFECTED
+  scanRemarks: d.scanRemarks || "",
   reviewedBy: d.reviewedBy || "",
   reviewedOn: formatDate(d.reviewedOn),
 });
@@ -79,3 +81,24 @@ export const uploadDocument = ({ file, ownerType, ownerName, email, docType }) =
   form.append("docType", docType);
   return request(ENDPOINTS.documents, { method: "POST", body: form });
 };
+
+
+// ---------- T-01 My Documents (employee self-service) ----------
+// Naresh (documents PR, V23): GET /api/v1/documents/{id}/download  = token-secured file stream
+//                             rejectionReason is sent on rejected documents.
+// GET /api/v1/documents returns the list; for an EMPLOYEE login the backend should return only their own files.
+// As a safety net the page also keeps only rows whose email matches the logged-in user.
+export const getMyDocuments = async (email = "") => {
+  const data = await request(ENDPOINTS.documents);
+  const mail = String(email || "").toLowerCase();
+  return toList(data)
+    .map(normalize)
+    .filter((d) => !mail || !d.email || d.email.toLowerCase() === mail);
+};
+
+// blob: URL made from the token-secured download (the storage path is never exposed to the browser)
+export const getDocumentBlobUrl = (id) => fetchBlobUrl(`/api/v1/documents/${id}/download`);
+
+// the employee uploads / re-uploads one of their own documents
+export const uploadMyDocument = ({ file, ownerName, email, docType }) =>
+  uploadDocument({ file, ownerType: "EMPLOYEE", ownerName, email, docType });

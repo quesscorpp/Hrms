@@ -60,7 +60,7 @@ export default function AttendanceFilters({
             size={16}
             className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
           />
-          <input
+          <input aria-label="Search name or employee code"
             type="text"
             value={filters.search}
             onChange={(e) => set({ search: e.target.value })}
@@ -128,7 +128,7 @@ export default function AttendanceFilters({
           <label className="mb-1.5 flex items-center gap-1.5 text-xs text-slate-400">
             <Calendar size={12} /> From
           </label>
-          <input
+          <input aria-label="From"
             type="date"
             value={filters.from}
             max={filters.to || todayISO}
@@ -141,7 +141,7 @@ export default function AttendanceFilters({
           <label className="mb-1.5 flex items-center gap-1.5 text-xs text-slate-400">
             <Calendar size={12} /> To
           </label>
-          <input
+          <input aria-label="To"
             type="date"
             value={filters.to}
             min={filters.from}
