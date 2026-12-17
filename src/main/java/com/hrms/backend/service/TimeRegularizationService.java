@@ -321,9 +321,30 @@ public class TimeRegularizationService {
 
     @Transactional(readOnly = true)
     public List<TimeRegularizationRequest> listRequests(String status, Long employeeId) {
+        return listRequests(status, employeeId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<TimeRegularizationRequest> listRequests(String status, Long employeeId, Authentication auth) {
+        Long effectiveEmployeeId = employeeId;
+        if (auth != null) {
+            boolean isPrivileged = auth.getAuthorities().stream()
+                    .map(a -> a.getAuthority())
+                    .anyMatch(r -> "ROLE_MANAGER".equals(r) || "ROLE_HR_ADMIN".equals(r) || "ROLE_SUPER_ADMIN".equals(r));
+            if (!isPrivileged) {
+                Optional<Employee> self = auth.getName() != null
+                        ? employeeRepository.findFirstByEmailIgnoreCase(auth.getName())
+                        : Optional.empty();
+                if (self.isEmpty()) {
+                    return List.of();
+                }
+                effectiveEmployeeId = self.get().getId();
+            }
+        }
+
         List<TimeRegularizationRequest> items;
-        if (employeeId != null) {
-            items = regRepository.findByEmployeeIdOrderByAttendanceDateDesc(employeeId);
+        if (effectiveEmployeeId != null) {
+            items = regRepository.findByEmployeeIdOrderByAttendanceDateDesc(effectiveEmployeeId);
             if (status != null && !status.isBlank()) {
                 items = items.stream()
                         .filter(r -> status.trim().equalsIgnoreCase(r.getStatus()))

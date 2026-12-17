@@ -38,8 +38,9 @@ public class OvertimeController {
     @GetMapping({"", "/requests"})
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<OtRequest>> list(@RequestParam(required = false) String status,
-                                                @RequestParam(required = false) Long employeeId) {
-        return ResponseEntity.ok(overtimeService.listRequests(status, employeeId));
+                                                @RequestParam(required = false) Long employeeId,
+                                                Authentication auth) {
+        return ResponseEntity.ok(overtimeService.listRequests(status, employeeId, auth));
     }
 
     @Operation(summary = "Get pending overtime approvals for logged-in manager (never own requests)")

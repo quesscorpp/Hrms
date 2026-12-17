@@ -1,5 +1,6 @@
 package com.hrms.backend.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.hrms.backend.controller.ManagerController;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -23,10 +24,12 @@ public class OtRequest {
     @Column(name = "organization_id")
     private Long organizationId;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "employee_id", nullable = false)
     private Employee employee;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "attendance_id")
     private Attendance attendance;
