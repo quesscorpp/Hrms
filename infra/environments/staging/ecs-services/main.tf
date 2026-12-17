@@ -66,6 +66,8 @@ locals {
     AWS_SES_SENDER_EMAIL          = var.ses_sender_email
     APP_OTP_EMAIL_MODE            = var.otp_email_mode
     SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
+    # Staging is plain HTTP, so the session cookie cannot be Secure. Remove at HTTPS.
+    APP_COOKIE_SECURE = "false"
     # Swagger and api docs off (Naresh, 15 Dec). Applies to the api and the worker.
     SPRINGDOC_API_DOCS_ENABLED   = "false"
     SPRINGDOC_SWAGGER_UI_ENABLED = "false"
@@ -144,7 +146,7 @@ module "worker" {
   subnet_ids         = var.private_subnet_ids
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.worker_desired_count
-  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "true" })
+  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "true", FLYWAY_ENABLED = "false" })
   secrets            = local.app_secrets
   log_group_name     = var.log_group_worker
 
