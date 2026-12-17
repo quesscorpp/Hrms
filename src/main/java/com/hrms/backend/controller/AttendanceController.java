@@ -13,6 +13,10 @@ import com.hrms.backend.service.AttendanceAggregationService;
 import com.hrms.backend.service.AttendanceCalculationService;
 import com.hrms.backend.service.GeofenceValidationService;
 import com.hrms.backend.service.OvertimeService;
+import com.hrms.backend.service.S3Service;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
 
 import jakarta.validation.Valid;
 
@@ -59,6 +63,7 @@ public class AttendanceController {
     private final GeofenceValidationService geofenceValidationService;
     private final AttendanceBreakRepository attendanceBreakRepository;
     private final OvertimeService overtimeService;
+    private final S3Service s3Service;
 
     @Autowired
     public AttendanceController(
@@ -69,7 +74,8 @@ public class AttendanceController {
             StringRedisTemplate redisTemplate,
             GeofenceValidationService geofenceValidationService,
             AttendanceBreakRepository attendanceBreakRepository,
-            OvertimeService overtimeService) {
+            OvertimeService overtimeService,
+            S3Service s3Service) {
         this.attendanceRepository = attendanceRepository;
         this.employeeRepository = employeeRepository;
         this.calculationService = calculationService;
@@ -78,6 +84,20 @@ public class AttendanceController {
         this.geofenceValidationService = geofenceValidationService;
         this.attendanceBreakRepository = attendanceBreakRepository;
         this.overtimeService = overtimeService;
+        this.s3Service = s3Service;
+    }
+
+    public AttendanceController(
+            AttendanceRepository attendanceRepository,
+            EmployeeRepository employeeRepository,
+            AttendanceCalculationService calculationService,
+            AttendanceAggregationService attendanceAggregationService,
+            StringRedisTemplate redisTemplate,
+            GeofenceValidationService geofenceValidationService,
+            AttendanceBreakRepository attendanceBreakRepository,
+            OvertimeService overtimeService) {
+        this(attendanceRepository, employeeRepository, calculationService, attendanceAggregationService,
+                redisTemplate, geofenceValidationService, attendanceBreakRepository, overtimeService, null);
     }
 
     public AttendanceController(
@@ -87,7 +107,7 @@ public class AttendanceController {
             AttendanceAggregationService attendanceAggregationService,
             StringRedisTemplate redisTemplate) {
         this(attendanceRepository, employeeRepository, calculationService, attendanceAggregationService,
-                redisTemplate, null, null, null);
+                redisTemplate, null, null, null, null);
     }
 
     private DailyAttendanceResponse mapToResponse(Attendance att) {
@@ -229,8 +249,86 @@ public class AttendanceController {
         return ResponseEntity.ok(body);
     }
 
+    @Operation(summary = "Employee Multi-Factor Check-In (multipart/form-data with optional selfie file)")
+    @PostMapping(value = "/check-in", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> checkInMultipart(
+            @RequestParam(value = "employeeId", required = false) Long employeeId,
+            @RequestParam(value = "latitude", required = false) Double latitude,
+            @RequestParam(value = "longitude", required = false) Double longitude,
+            @RequestParam(value = "deviceId", required = false) String deviceId,
+            @RequestParam(value = "wifiSsid", required = false) String wifiSsid,
+            @RequestParam(value = "ssid", required = false) String ssid,
+            @RequestParam(value = "wifiBssid", required = false) String wifiBssid,
+            @RequestParam(value = "bssid", required = false) String bssid,
+            @RequestParam(value = "livenessVerified", required = false) Boolean livenessVerified,
+            @RequestParam(value = "otp", required = false) String otp,
+            @RequestParam(value = "selfie", required = false) MultipartFile selfie) {
+
+        if (employeeId == null) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "employeeId is required",
+                            "errors", Map.of("employeeId", "employeeId is required")));
+        }
+        if (latitude != null && (latitude < -90.0 || latitude > 90.0)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "latitude must be between -90 and 90",
+                            "errors", Map.of("latitude", "latitude must be between -90 and 90")));
+        }
+        if (longitude != null && (longitude < -180.0 || longitude > 180.0)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "longitude must be between -180 and 180",
+                            "errors", Map.of("longitude", "longitude must be between -180 and 180")));
+        }
+
+        CheckInRequest payload = new CheckInRequest();
+        payload.setEmployeeId(employeeId);
+        payload.setLatitude(latitude);
+        payload.setLongitude(longitude);
+        payload.setDeviceId(deviceId);
+        payload.setWifiSsid(wifiSsid != null && !wifiSsid.isBlank() ? wifiSsid : ssid);
+        payload.setWifiBssid(wifiBssid != null && !wifiBssid.isBlank() ? wifiBssid : bssid);
+        payload.setLivenessVerified(livenessVerified);
+        payload.setOtp(otp);
+
+        if (selfie != null && !selfie.isEmpty()) {
+            if (selfie.getSize() > 5L * 1024 * 1024) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Selfie file must be smaller than 5 MB", "errors", Map.of()));
+            }
+            String contentType = selfie.getContentType() != null
+                    ? selfie.getContentType().toLowerCase(Locale.ROOT) : "";
+            String originalName = selfie.getOriginalFilename() != null
+                    ? selfie.getOriginalFilename().toLowerCase(Locale.ROOT) : "";
+            boolean validImage = contentType.equals("image/jpeg")
+                    || contentType.equals("image/jpg")
+                    || contentType.equals("image/png")
+                    || contentType.equals("image/webp")
+                    || ((contentType.isBlank() || contentType.equals("application/octet-stream"))
+                        && (originalName.endsWith(".jpg") || originalName.endsWith(".jpeg")
+                            || originalName.endsWith(".png") || originalName.endsWith(".webp")));
+            if (!validImage) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Selfie must be a JPEG, PNG, or WebP image", "errors", Map.of()));
+            }
+
+            try {
+                if (s3Service != null) {
+                    String selfieUrl = s3Service.uploadFile(selfie, "attendance-selfies/");
+                    payload.setLivenessSelfieUrl(selfieUrl);
+                }
+                payload.setLivenessVerified(true);
+            } catch (IOException ex) {
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(Map.of("message", "Failed to store check-in selfie: " + ex.getMessage(),
+                                "errors", Map.of()));
+            }
+        }
+
+        return checkIn(payload);
+    }
+
     @Operation(summary = "Employee Multi-Factor Check-In (V-02 + N-02: GPS Geofence, Wi-Fi SSID/BSSID, Device Binding, Liveness)")
-    @PostMapping("/check-in")
+    @PostMapping(value = "/check-in", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> checkIn(@Valid @RequestBody CheckInRequest payload) {
         Long employeeId = payload.getEmployeeId();
 
@@ -552,9 +650,15 @@ public class AttendanceController {
     }
 
     private boolean isBase64Payload(String val) {
-        String clean = val.startsWith("data:") && val.contains(",")
-                ? val.substring(val.indexOf(',') + 1)
-                : val;
+        if (val == null) return false;
+        String trimmed = val.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("/uploads/")) {
+            return false;
+        }
+        String clean = trimmed.startsWith("data:") && trimmed.contains(",")
+                ? trimmed.substring(trimmed.indexOf(',') + 1)
+                : trimmed;
         return clean.startsWith("/9j/") || clean.length() > 64;
     }
 
