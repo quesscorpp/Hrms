@@ -58,6 +58,11 @@ export const normalizeRecord = (r, i) => {
     lop: num(r.lopDeduction ?? r.lop),
     net: isSet(netRaw) ? num(netRaw) : gross - deductions,
     adjusted: Boolean(r.adjusted ?? r.manuallyAdjusted),
+    // T-23: saved Approve / Reject mark of this employee (only when the server sends it)
+    reviewStatus: ["APPROVED", "REJECTED"].includes(String(r.reviewStatus || "").toUpperCase())
+      ? String(r.reviewStatus).toUpperCase()
+      : "",
+    reviewReason: r.reviewReason || "",
     items: items.map((it, k) => {
       const type = String(it.type || it.componentType || "").toUpperCase();
       return {

@@ -9,13 +9,19 @@ import MainLayout from "../../components/MainLayout";
 import Alert from "../../components/common/Alert";
 import { fetchBlobUrl } from "@/services/api";
 import { ENDPOINTS } from "@/services/endpoints";
-import { getPendingExpenses, approveExpense, rejectExpense } from "@/services/workflowService";
+import { getExpensesToReview, approveExpense, rejectExpense } from "@/services/workflowService";
 import { useSession } from "@/services/features/utils/useSession";
 
 const ROLES = ["HR_ADMIN", "FINANCE_ADMIN", "SUPER_ADMIN"];
+// Who may act on which step (the backend enforces this too):
+//  PENDING          -> first approval by HR Admin / Super Admin (manager also, on the manager page)
+//  MANAGER_APPROVED -> finance approval by Finance Admin / Super Admin
+// Nobody may approve or reject their own claim (backend: 403 SELF_APPROVAL_FORBIDDEN).
+const STEP_ROLES = { PENDING: ["HR_ADMIN", "SUPER_ADMIN"], MANAGER_APPROVED: ["FINANCE_ADMIN", "SUPER_ADMIN"] };
+const STEP_LABEL = { PENDING: "Pending", MANAGER_APPROVED: "Manager approved" };
 
 export default function ExpenseAdminPage() {
-  const { role, ready } = useSession();
+  const { role, ready, employeeId } = useSession();
   const [rows, setRows] = useState([]);
   const [comments, setComments] = useState({});
   const [error, setError] = useState("");
@@ -25,7 +31,7 @@ export default function ExpenseAdminPage() {
 
   const load = useCallback(async () => {
     try {
-      setRows(await getPendingExpenses());
+      setRows(await getExpensesToReview());
       setError("");
     } catch (e) {
       setError(e.message);
@@ -99,12 +105,20 @@ export default function ExpenseAdminPage() {
           <tbody>
             {rows.map((r) => {
               const hasComment = (comments[r.id] || "").trim().length > 0;
+              const st = String(r.status || "PENDING").toUpperCase();
+              const mine = employeeId && Number(r.employeeId) === Number(employeeId);
+              const roleCanAct = (STEP_ROLES[st] || []).includes(role);
+              const note = mine
+                ? "You cannot approve your own claim."
+                : !roleCanAct
+                ? st === "MANAGER_APPROVED" ? "Waiting for Finance." : "Waiting for HR or the manager."
+                : "";
               return (
                 <tr key={r.id} className="border-t border-white/10">
                   <td className="px-4 py-3 text-slate-200">{r.employeeName || `Employee #${r.employeeId}`}</td>
                   <td className="px-4 py-3 text-slate-300">
                     {r.title || "-"}
-                    <span className="block text-xs text-slate-500">{r.category}</span>
+                    <span className="block text-xs text-slate-500">{r.category} · {STEP_LABEL[st] || st}</span>
                   </td>
                   <td className="px-4 py-3 text-slate-200">
                     {r.currency || "INR"} {Number(r.amount || 0).toLocaleString("en-IN")}
@@ -133,7 +147,8 @@ export default function ExpenseAdminPage() {
                     />
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex gap-2 whitespace-nowrap">
+                    {note && <p className="text-xs text-slate-400">{note}</p>}
+                    <div className={`flex gap-2 whitespace-nowrap ${note ? "hidden" : ""}`}>
                       <button
                         type="button"
                         disabled={busyId === r.id}
@@ -158,7 +173,7 @@ export default function ExpenseAdminPage() {
             })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">No pending expense claims.</td>
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">No expense claims waiting for review.</td>
               </tr>
             )}
           </tbody>

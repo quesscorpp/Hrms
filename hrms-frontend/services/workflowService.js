@@ -13,6 +13,16 @@ const post = (url, body) => request(url, { method: "POST", body: JSON.stringify(
 
 // ---------- Expenses (S-5.3) ----------
 export const getPendingExpenses = async () => toList(await request(`${ENDPOINTS.expenses}?status=PENDING`));
+// Expense flow: PENDING -> MANAGER_APPROVED (manager / HR / super admin) -> FINANCE_APPROVED (finance / super admin) -> PAID.
+// The review page needs the first two steps; each list is loaded on its own so one failing call does not hide the other.
+export const getExpensesToReview = async () => {
+  const [a, b] = await Promise.allSettled([
+    request(`${ENDPOINTS.expenses}?status=PENDING`),
+    request(`${ENDPOINTS.expenses}?status=MANAGER_APPROVED`),
+  ]);
+  if (a.status === "rejected" && b.status === "rejected") throw a.reason;
+  return [...(a.status === "fulfilled" ? toList(a.value) : []), ...(b.status === "fulfilled" ? toList(b.value) : [])];
+};
 export const approveExpense = (id, comment = "") => post(ENDPOINTS.expenseApprove(id), { comment });
 export const rejectExpense = (id, comment) => post(ENDPOINTS.expenseReject(id), { comment });
 

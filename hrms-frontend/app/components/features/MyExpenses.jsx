@@ -323,6 +323,11 @@ export default function MyExpenses({ employeeId }) {
                   </div>
                 </div>
                 {st === "REJECTED" && c.rejectionReason && <p className="mt-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">Reason: {c.rejectionReason}</p>}
+                {c.reviewedBy && ["MANAGER_APPROVED", "FINANCE_APPROVED", "PAID", "REJECTED"].includes(st) && (
+                  <p className="mt-2 text-xs text-slate-400">
+                    {st === "REJECTED" ? "Rejected" : "Last approved"} by {c.reviewedBy}{c.reviewedAt ? ` on ${formatDate(c.reviewedAt)}` : ""}
+                  </p>
+                )}
                 {st === "PAID" && c.paymentReference && <p className="mt-2 text-xs text-slate-400">Payment ref: {c.paymentReference}</p>}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {c.receiptUrl
