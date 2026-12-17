@@ -6,7 +6,7 @@ resource "aws_cognito_user_pool" "this" {
   name                     = "hrms-${var.env}"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
-  mfa_configuration        = "OFF"
+  mfa_configuration        = "OPTIONAL"
   deletion_protection      = var.deletion_protection
 
   admin_create_user_config {
@@ -20,6 +20,19 @@ resource "aws_cognito_user_pool" "this" {
     require_numbers   = true
     require_symbols   = true
   }
+
+  # Authenticator app (TOTP) only. No SMS, so no SMS cost or setup.
+  software_token_mfa_configuration {
+    enabled = true
+  }
+}
+
+# Roles the app can read from the login token (cognito:groups).
+resource "aws_cognito_user_group" "this" {
+  for_each     = toset(["SuperAdmin", "FinanceAdmin", "HR"])
+  name         = each.key
+  user_pool_id = aws_cognito_user_pool.this.id
+  description  = "HRMS role: ${each.key}"
 }
 
 resource "aws_cognito_user_pool_client" "web" {
