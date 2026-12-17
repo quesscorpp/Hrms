@@ -12,10 +12,12 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -241,12 +243,106 @@ public class PayrollController {
         return ResponseEntity.ok(payrollService.getProcessingErrorsForMonth(month));
     }
 
-    // N-31: Returns payroll records for the latest batch version of the month
+    // N-31: Returns payroll records (including reviewStatus & reviewReason) for the latest batch version
     @GetMapping("/draft/{month}")
     public ResponseEntity<?> getDraftPayrolls(@PathVariable String month) {
         return payrollBatchRepository.findTopByPayrollMonthOrderByVersionDesc(month)
                 .map(latest -> ResponseEntity.ok(payrollRepository.findByBatchId(latest.getId())))
                 .orElseGet(() -> ResponseEntity.ok(List.of()));
+    }
+
+    // Per-employee Approve / Reject Selected review on a payroll draft row
+    @PutMapping("/draft/{payrollId}/review")
+    public ResponseEntity<?> reviewDraftPayroll(@PathVariable Long payrollId,
+                                                @RequestBody(required = false) Map<String, Object> body,
+                                                Authentication auth) {
+        if (auth == null || auth.getAuthorities() == null || auth.getAuthorities().stream().noneMatch(a -> {
+            String role = a.getAuthority();
+            return "ROLE_HR_ADMIN".equals(role)
+                    || "ROLE_FINANCE_ADMIN".equals(role)
+                    || "ROLE_SUPER_ADMIN".equals(role);
+        })) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only HR_ADMIN, FINANCE_ADMIN, or SUPER_ADMIN can review draft payrolls"));
+        }
+
+        Payroll payroll = payrollRepository.findById(payrollId).orElse(null);
+        if (payroll == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "Payroll draft record not found"));
+        }
+
+        boolean batchLocked = payroll.getBatchId() != null
+                ? payrollBatchRepository.findById(payroll.getBatchId())
+                        .map(b -> b.getStatus() == PayrollBatch.BatchStatus.LOCKED)
+                        .orElse(false)
+                : payrollBatchRepository.existsByPayrollMonthAndStatus(
+                        payroll.getPayrollMonth(), PayrollBatch.BatchStatus.LOCKED);
+
+        if (batchLocked || "Locked".equalsIgnoreCase(payroll.getStatus())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Cannot review payroll draft because the month is already LOCKED"));
+        }
+
+        String rawStatus = (body != null && body.get("status") != null)
+                ? body.get("status").toString().trim().toUpperCase(Locale.ROOT)
+                : "";
+        if (!"APPROVED".equals(rawStatus) && !"REJECTED".equals(rawStatus)) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "status must be APPROVED or REJECTED"));
+        }
+
+        String reason = (body != null && body.get("reason") != null)
+                ? body.get("reason").toString().trim()
+                : "";
+        if ("REJECTED".equals(rawStatus) && reason.isEmpty()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "reason is required when status is REJECTED"));
+        }
+
+        String actor = (auth.getName() != null && !auth.getName().isBlank()) ? auth.getName().trim() : "ADMIN";
+        LocalDateTime now = LocalDateTime.now();
+
+        Map<String, Object> prevSnapshot = new LinkedHashMap<>();
+        prevSnapshot.put("reviewStatus", payroll.getReviewStatus());
+        prevSnapshot.put("reviewReason", payroll.getReviewReason());
+
+        payroll.setReviewStatus(rawStatus);
+        payroll.setReviewReason(reason.isEmpty() ? null : reason);
+        payroll.setReviewedBy(actor);
+        payroll.setReviewedAt(now);
+
+        Payroll saved = payrollRepository.save(payroll);
+
+        Map<String, Object> newSnapshot = new LinkedHashMap<>();
+        newSnapshot.put("reviewStatus", saved.getReviewStatus());
+        newSnapshot.put("reviewReason", saved.getReviewReason());
+        newSnapshot.put("reviewedBy", saved.getReviewedBy());
+
+        auditTrailService.recordMutation(
+                "PAYROLL_DRAFT_" + rawStatus,
+                "Payroll",
+                saved.getId(),
+                prevSnapshot,
+                newSnapshot,
+                reason.isEmpty() ? ("Marked draft row " + rawStatus) : reason
+        );
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("id", saved.getId());
+        response.put("batchId", saved.getBatchId());
+        response.put("payrollMonth", saved.getPayrollMonth());
+        response.put("employeeId", saved.getEmployeeId());
+        response.put("employeeName", saved.getEmployeeName());
+        response.put("grossSalary", saved.getGrossSalary());
+        response.put("totalDeductions", saved.getTotalDeductions());
+        response.put("netSalary", saved.getNetSalary());
+        response.put("status", saved.getStatus());
+        response.put("reviewStatus", saved.getReviewStatus());
+        response.put("reviewReason", saved.getReviewReason());
+        response.put("reviewedBy", saved.getReviewedBy());
+        response.put("reviewedAt", saved.getReviewedAt());
+        return ResponseEntity.ok(response);
     }
 
     // N-31: Fetch payroll records for any specific historical batch version

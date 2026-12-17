@@ -29,7 +29,8 @@ import {
   rejectDocument,
   requestReupload,
 } from "@/services/documentService";
-import ImageViewer, { downloadFile } from "../components/ImageViewer";
+import ImageViewer from "../components/ImageViewer";
+import { loadDocumentBlob, openDocument, saveDocument } from "@/services/documentFile";
 import UploadDocumentModal from "../components/UploadDocumentModal";
 import { DocumentsSkeleton } from "../components/Skeleton";
 
@@ -59,6 +60,16 @@ const STATUS = {
     badge: "bg-orange-500/15 text-orange-400",
     icon: RefreshCw,
   },
+  MALWARE_SCANNING: {
+    label: "Scanning",
+    badge: "bg-sky-500/15 text-sky-400",
+    icon: RefreshCw,
+  },
+  QUARANTINED: {
+    label: "Quarantined",
+    badge: "bg-red-500/15 text-red-400",
+    icon: XCircle,
+  },
 };
 
 const FILTERS = [
@@ -67,6 +78,8 @@ const FILTERS = [
   { key: "VERIFIED", label: "Verified" },
   { key: "REJECTED", label: "Rejected" },
   { key: "REUPLOAD_REQUESTED", label: "Re-upload" },
+  { key: "MALWARE_SCANNING", label: "Scanning" },
+  { key: "QUARANTINED", label: "Quarantined" },
 ];
 
 // decide if the file is a pdf or an image
@@ -84,7 +97,7 @@ const getFileKind = (doc) => {
 };
 
 function StatusBadge({ status, small = false }) {
-  const s = STATUS[status] || STATUS.PENDING;
+  const s = STATUS[status] || { label: String(status || "Unknown"), badge: "bg-slate-700/50 text-slate-300", icon: Clock };
   const Icon = s.icon;
   return (
     <span
@@ -101,6 +114,37 @@ function StatusBadge({ status, small = false }) {
 // ---------- Preview (PDF / image) ----------
 function DocumentPreview({ doc }) {
   const kind = getFileKind(doc);
+  // the file is loaded with the login token and shown from a temporary blob: address (no direct /uploads link)
+  const { id, fileUrl } = doc;
+  const [file, setFile] = useState({ id: null, url: "", error: "" });
+  useEffect(() => {
+    if (!fileUrl && !id) return undefined;
+    let alive = true;
+    let made = "";
+    loadDocumentBlob({ id, fileUrl })
+      .then((f) => {
+        if (!alive) {
+          if (!f.direct) URL.revokeObjectURL(f.url);
+          return;
+        }
+        made = f.direct ? "" : f.url;
+        setFile({ id, url: f.url, error: "" });
+      })
+      .catch((e) => alive && setFile({ id, url: "", error: e.message }));
+    return () => {
+      alive = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, fileUrl]);
+
+  if (fileUrl || id) {
+    if (file.id !== id) {
+      return <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-slate-400">Loading file...</div>;
+    }
+    if (file.error) {
+      return <div role="alert" className="flex h-full min-h-[360px] items-center justify-center px-6 text-center text-sm text-red-300">{file.error}</div>;
+    }
+  }
 
   if (!doc.fileUrl) {
     return (
@@ -114,7 +158,7 @@ function DocumentPreview({ doc }) {
     return (
       <iframe
         key={doc.id}
-        src={doc.fileUrl}
+        src={file.url}
         title={doc.fileName || doc.docType}
         className="h-[520px] w-full rounded-xl bg-white"
       />
@@ -125,7 +169,7 @@ function DocumentPreview({ doc }) {
     return (
       <ImageViewer
         key={doc.id}
-        src={doc.fileUrl}
+        src={file.url}
         alt={doc.fileName || doc.docType}
       />
     );
@@ -137,14 +181,13 @@ function DocumentPreview({ doc }) {
       <p className="text-sm text-slate-400">
         This file type cannot be previewed in the browser.
       </p>
-      <a
-        href={doc.fileUrl}
-        target="_blank"
-        rel="noreferrer"
+      <button
+        type="button"
+        onClick={() => openDocument(doc).catch((e) => window.alert(e.message))}
         className="rounded-full bg-sky-500/15 px-4 py-2 text-sm font-medium text-sky-300 transition hover:bg-sky-500/25"
       >
         Open file
-      </a>
+      </button>
     </div>
   );
 }
@@ -202,7 +245,7 @@ function ReasonModal({
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Document review"
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -227,7 +270,7 @@ function ReasonModal({
           {label}
           {required && <span className="text-red-400"> *</span>}
         </label>
-        <textarea
+        <textarea aria-label={label}
           rows={4}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -458,7 +501,7 @@ export default function DocumentVerificationPage() {
                   size={16}
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
                 />
-                <input
+                <input aria-label="Search name or document"
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -544,18 +587,17 @@ export default function DocumentVerificationPage() {
                     <StatusBadge status={selected.status} />
                     {selected.fileUrl && (
                       <>
-                        <a
-                          href={selected.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => openDocument(selected).catch((e) => window.alert(e.message))}
                           className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
                         >
                           <ExternalLink size={13} />
                           Open
-                        </a>
+                        </button>
                         <button
                           type="button"
-                          onClick={() => downloadFile(selected.fileUrl, selected.fileName)}
+                          onClick={() => saveDocument(selected).catch((e) => window.alert(e.message))}
                           className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
                         >
                           <Download size={13} />
@@ -623,6 +665,22 @@ export default function DocumentVerificationPage() {
                   </div>
                 </div>
 
+                {/* Virus scan result (set by the backend) */}
+                {(selected.scanStatus || selected.scanRemarks) && (
+                  <div
+                    className={`rounded-2xl border p-4 text-sm ${
+                      selected.scanStatus === "INFECTED"
+                        ? "border-red-500/30 bg-red-500/10 text-red-300"
+                        : "border-white/10 bg-white/5 text-slate-300"
+                    }`}
+                  >
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
+                      Virus scan: {selected.scanStatus === "CLEAN" ? "Clean" : selected.scanStatus === "INFECTED" ? "Infected" : "Scanning"}
+                    </p>
+                    {selected.scanRemarks || (selected.scanStatus === "SCANNING" ? "Scan in progress. Verify is available once it is clean." : "")}
+                  </div>
+                )}
+
                 {/* Remarks (rejection reason / re-upload note) */}
                 {selected.remarks &&
                   (selected.status === "REJECTED" ||
@@ -661,7 +719,7 @@ export default function DocumentVerificationPage() {
                   <div className="space-y-3">
                     <button
                       onClick={handleVerify}
-                      disabled={verifying || selected.status === "VERIFIED"}
+                      disabled={verifying || selected.status === "VERIFIED" || selected.status === "MALWARE_SCANNING" || selected.status === "QUARANTINED" || selected.scanStatus === "SCANNING" || selected.scanStatus === "INFECTED"}
                       className="flex w-full items-center justify-center gap-2 rounded-full bg-green-500 py-2.5 text-sm font-semibold text-white transition hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CheckCircle2 size={17} />

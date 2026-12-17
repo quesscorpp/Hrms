@@ -26,7 +26,7 @@ function ModalFrame({ title, subtitle, icon: Icon, saving, onClose, onSubmit, ch
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Recruitment form"
         onSubmit={onSubmit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -130,18 +130,18 @@ export function AddJobModal({ onClose, onCreated }) {
       submitText="Create job"
     >
       <Field label="Job title">
-        <input name="title" value={form.title} onChange={handleChange} required placeholder="Frontend Developer" className={inputClass} />
+        <input aria-label="Job title" name="title" value={form.title} onChange={handleChange} required placeholder="Frontend Developer" className={inputClass} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Department">
-          <input name="department" value={form.department} onChange={handleChange} placeholder="Engineering" className={inputClass} />
+          <input aria-label="Department" name="department" value={form.department} onChange={handleChange} placeholder="Engineering" className={inputClass} />
         </Field>
         <Field label="Location">
-          <input name="location" value={form.location} onChange={handleChange} placeholder="Bengaluru" className={inputClass} />
+          <input aria-label="Location" name="location" value={form.location} onChange={handleChange} placeholder="Bengaluru" className={inputClass} />
         </Field>
       </div>
       <Field label="Description (optional)">
-        <textarea name="description" value={form.description} onChange={handleChange} rows={3} placeholder="Short summary of the role" className={`${inputClass} resize-none`} />
+        <textarea aria-label="Role summary" name="description" value={form.description} onChange={handleChange} rows={3} placeholder="Short summary of the role" className={`${inputClass} resize-none`} />
       </Field>
     </ModalFrame>
   );
@@ -220,18 +220,18 @@ export function AddCandidateModal({ onClose, onCreated }) {
       submitText="Add candidate"
     >
       <Field label="Full name">
-        <input name="fullName" value={form.fullName} onChange={handleChange} required placeholder="Anjali Sharma" className={inputClass} />
+        <input aria-label="Candidate name" name="fullName" value={form.fullName} onChange={handleChange} required placeholder="Anjali Sharma" className={inputClass} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Email">
-          <input type="email" name="email" value={form.email} onChange={handleChange} required placeholder="anjali@example.com" className={inputClass} />
+          <input aria-label="Candidate email" type="email" name="email" value={form.email} onChange={handleChange} required placeholder="anjali@example.com" className={inputClass} />
         </Field>
         <Field label="Phone">
-          <input name="phone" value={form.phone} onChange={handleChange} required placeholder="9876543210" className={inputClass} />
+          <input aria-label="Candidate phone" name="phone" value={form.phone} onChange={handleChange} required placeholder="9876543210" className={inputClass} />
         </Field>
       </div>
       <Field label="Applying for">
-        <select name="jobOpeningId" value={form.jobOpeningId} onChange={handleChange} required disabled={jobsLoading} className={inputClass}>
+        <select aria-label="Job opening id" name="jobOpeningId" value={form.jobOpeningId} onChange={handleChange} required disabled={jobsLoading} className={inputClass}>
           <option value="">{jobsLoading ? "Loading jobs..." : "Select a job opening"}</option>
           {jobs.map((j) => (
             <option key={j.id} value={j.id} className="bg-slate-900">
@@ -246,7 +246,7 @@ export function AddCandidateModal({ onClose, onCreated }) {
         )}
       </Field>
       <Field label="Resume (PDF, DOC or DOCX, max 10 MB)">
-        <input
+        <input aria-label="Resume file"
           type="file"
           accept=".pdf,.doc,.docx"
           onChange={handleFile}

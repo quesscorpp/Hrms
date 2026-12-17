@@ -130,7 +130,7 @@ export default function LeavePoliciesPage() {
 
       {editing && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm" onClick={() => !saving && setEditing(null)}>
-          <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl">
+          <form role="dialog" aria-modal="true" aria-label="Leave policy" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl">
             <div className="mb-4 flex items-start justify-between">
               <h3 className="text-lg font-semibold text-slate-100">{editing.id ? "Edit policy" : "Add policy"}</h3>
               <button type="button" onClick={() => setEditing(null)} className="rounded-full p-2 text-slate-400 hover:bg-white/10" aria-label="Close"><X size={18} /></button>
@@ -138,11 +138,11 @@ export default function LeavePoliciesPage() {
             <div className="space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs text-slate-400">Leave type name</label>
-                <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Casual Leave" className={inputClass} />
+                <input aria-label="Leave type name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="Casual Leave" className={inputClass} />
               </div>
               <div>
                 <label className="mb-1.5 block text-xs text-slate-400">Days per year</label>
-                <input type="number" min={0} max={365} value={editing.totalDays} onChange={(e) => setEditing({ ...editing, totalDays: e.target.value })} className={inputClass} />
+                <input aria-label="Days per year" type="number" min={0} max={365} value={editing.totalDays} onChange={(e) => setEditing({ ...editing, totalDays: e.target.value })} className={inputClass} />
               </div>
               <label className="flex items-center gap-3 text-sm text-slate-200">
                 <input type="checkbox" checked={editing.carryForward} onChange={(e) => setEditing({ ...editing, carryForward: e.target.checked })} /> Allow carry forward
@@ -150,7 +150,7 @@ export default function LeavePoliciesPage() {
               {editing.carryForward && (
                 <div>
                   <label className="mb-1.5 block text-xs text-slate-400">Maximum days carried forward</label>
-                  <input type="number" min={0} value={editing.maxCarryForward} onChange={(e) => setEditing({ ...editing, maxCarryForward: e.target.value })} className={inputClass} />
+                  <input aria-label="Maximum days carried forward" type="number" min={0} value={editing.maxCarryForward} onChange={(e) => setEditing({ ...editing, maxCarryForward: e.target.value })} className={inputClass} />
                 </div>
               )}
               <label className="flex items-center gap-3 text-sm text-slate-200">

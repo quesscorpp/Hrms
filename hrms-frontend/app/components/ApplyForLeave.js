@@ -314,7 +314,7 @@ export default function ApplyForLeave() {
               </button>
             </div>
           ) : (
-            <input
+            <input aria-label="Leave attachment"
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
               onChange={pickFile}

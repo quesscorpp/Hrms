@@ -12,6 +12,7 @@ import {
   AUDIT_LOG_ENABLED,
   adjustPayroll,
   getPayrollDraft,
+  reviewPayroll,
 } from "../../../../services/features/payrollDraftService.js";
 import {
   ADJUST_ROLES,
@@ -119,6 +120,15 @@ export default function PayrollDraftPage() {
     return { ok: false, error: getErrorMessage(result) };
   };
 
+  // marks saved by the server (reviewStatus on each row) win over the browser-only marks
+  const allMarks = useMemo(() => {
+    const merged = { ...marks };
+    (draft?.rows ?? []).forEach((r) => {
+      if (r.reviewStatus) merged[r.id] = r.reviewStatus;
+    });
+    return merged;
+  }, [marks, draft]);
+
   const rows = useMemo(
     () =>
       (draft?.rows ?? []).map((r) => ({ ...r, adjusted: r.adjusted || adjustedIds.has(r.id) })),
@@ -135,8 +145,8 @@ export default function PayrollDraftPage() {
     const bySearch = q
       ? rows.filter((r) => [r.code, r.name, r.department].join(" ").toLowerCase().includes(q))
       : rows;
-    return applyFilters(bySearch, filters, marks, fullView); // T-27: status + department + salary range together
-  }, [rows, query, filters, marks, fullView]);
+    return applyFilters(bySearch, filters, allMarks, fullView); // T-27: status + department + salary range together
+  }, [rows, query, filters, allMarks, fullView]);
 
   // T-23: review marks are kept per month in this browser
   useEffect(() => {
@@ -171,11 +181,39 @@ export default function PayrollDraftPage() {
 
   const selectedRows = rows.filter((r) => selectedIds.has(r.id));
 
-  const markSelected = (value) => {
+  // T-23: Approve / Reject Selected. Saved on the server (PUT /payroll/draft/{id}/review) one employee at a time.
+  // If the server does not have that API yet (404 / 405) the mark is kept in this browser only.
+  const markSelected = async (value) => {
+    if (selectedRows.length === 0) return;
+    let reason = "";
+    if (value === "REJECTED") {
+      reason = (window.prompt(`Reason for rejecting ${selectedRows.length} employee(s):`) || "").trim();
+      if (!reason) return toast.error("A reason is required to reject.");
+    }
+    setBulkBusy(true);
     const next = { ...marks };
-    selectedRows.forEach((r) => (next[r.id] = value));
+    let saved = 0;
+    let local = 0;
+    let failed = "";
+    for (const r of selectedRows) {
+      const res = await callApi(() => reviewPayroll(r.id, { status: value, reason }));
+      if (res.ok) {
+        saved += 1;
+        next[r.id] = value;
+      } else if (res.status === 404 || res.status === 405) {
+        local += 1; // API not ready: browser-only mark
+        next[r.id] = value;
+      } else {
+        failed = getErrorMessage(res);
+      }
+    }
     saveMarks(next);
-    toast.success(`${selectedRows.length} employee(s) marked ${value === "APPROVED" ? "Approved" : "Rejected"}`);
+    setBulkBusy(false);
+    const word = value === "APPROVED" ? "Approved" : "Rejected";
+    if (saved) toast.success(`${saved} employee(s) marked ${word} and saved.`);
+    if (local) toast.error(`${local} employee(s) marked ${word} in this browser only (the server review API is not ready).`);
+    if (failed) toast.error(failed);
+    if (saved) loadDraft(true);
     setSelectedIds(new Set());
   };
 
@@ -279,13 +317,13 @@ export default function PayrollDraftPage() {
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <input
+          <input aria-label="Month"
             type="month"
             value={month}
             onChange={(e) => setMonth(e.target.value)}
             className="rounded-lg border border-white/15 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-sky-500"
           />
-          <input
+          <input aria-label="Search by name, ID, department..."
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -384,7 +422,7 @@ export default function PayrollDraftPage() {
         selectedIds={selectedIds}
         onToggle={toggleRow}
         onToggleAll={toggleAll}
-        marks={marks}
+        marks={allMarks}
         currency={currency}
         canEdit={canEdit}
         locked={locked}

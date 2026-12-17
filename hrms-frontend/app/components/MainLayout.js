@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import { poppins } from "./fonts";
 import { ToastProvider } from "./features/ToastProvider.jsx";
+import ErrorBoundary from "./common/ErrorBoundary";
+import BottomNav from "./BottomNav";
 
 export default function MainLayout({ children }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [allowed, setAllowed] = useState(false);
 
   // No token = not logged in -> go to login (protects every page inside MainLayout,
@@ -44,12 +47,16 @@ export default function MainLayout({ children }) {
       {/* background glow */}
       <div className="pointer-events-none fixed -right-40 top-0 h-[500px] w-[500px] rounded-full bg-sky-600/10 blur-3xl" />
 
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <Sidebar />
 
-      <div className="relative md:ml-64">
+      <div className="relative min-w-0 md:ml-64">
         <Header />
-        <main className="page-fade p-4 md:p-8">{children}</main>
+        <main id="main-content" tabIndex={-1} className="page-fade min-w-0 p-4 pb-24 md:p-8">
+          <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
+        </main>
       </div>
+      <BottomNav />
     </div>
     </ToastProvider>
   );

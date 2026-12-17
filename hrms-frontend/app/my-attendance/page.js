@@ -62,7 +62,7 @@ export default function MyAttendancePage() {
           <h1 className="inline-block border-b-[3px] border-green-500 pb-1 text-2xl font-medium text-slate-100 md:text-3xl">My Attendance</h1>
           <p className="mt-3 text-sm text-slate-400">Your check-in, check-out and working hours.</p>
         </div>
-        <input
+        <input aria-label="Month"
           type="month"
           value={month}
           max={monthNow()}
@@ -83,24 +83,26 @@ export default function MyAttendancePage() {
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/5">
-        <table className="min-w-full text-left text-sm">
+        <table tabIndex={0} aria-label="My attendance records" className="min-w-full text-left text-sm">
           <thead className="text-xs uppercase text-slate-400">
             <tr>
               <th className="px-4 py-3">Date</th>
               <th className="px-4 py-3">Check-in</th>
               <th className="px-4 py-3">Check-out</th>
+              <th className="px-4 py-3">Breaks</th>
               <th className="px-4 py-3">Hours</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-white/10">
-            {loading && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>}
-            {!loading && records.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">No attendance found for this month.</td></tr>}
+            {loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Loading...</td></tr>}
+            {!loading && records.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">No attendance found for this month.</td></tr>}
             {!loading && records.map((r) => (
               <tr key={r.id} className="hover:bg-white/5">
                 <td className="whitespace-nowrap px-4 py-3 text-slate-100">{formatDate(r.date)}</td>
                 <td className="px-4 py-3 text-slate-300">{formatTime12(r.checkIn) || "-"}</td>
                 <td className="px-4 py-3 text-slate-300">{formatTime12(r.checkOut) || "-"}</td>
+                <td className="px-4 py-3 text-slate-300">{r.breakMinutes == null ? "-" : formatMinutes(r.breakMinutes)}</td>
                 <td className="px-4 py-3 text-slate-300">{formatMinutes(r.workingMinutes)}</td>
                 <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
               </tr>

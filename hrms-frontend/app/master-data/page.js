@@ -74,7 +74,7 @@ function MasterList({ kind, title, hint }) {
       {msg.text && <div className="mb-3"><Alert type={msg.type} message={msg.text} /></div>}
 
       <form onSubmit={add} className="mb-4 flex gap-2">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={`New ${title.toLowerCase().replace(/s$/, "")} name`} className={inputClass} />
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`New ${title.toLowerCase().replace(/s$/, "")} name`} className={inputClass} />
         <button className="shrink-0 rounded-full bg-sky-500 px-5 text-sm font-semibold text-white hover:bg-sky-400">Add</button>
       </form>
 
@@ -85,7 +85,7 @@ function MasterList({ kind, title, hint }) {
           <li key={it.id ?? it.name} className="flex items-center gap-2 px-4 py-2.5 text-sm">
             {editId === it.id ? (
               <>
-                <input value={editName} onChange={(e) => setEditName(e.target.value)} className={inputClass} autoFocus />
+                <input aria-label="Edit name" value={editName} onChange={(e) => setEditName(e.target.value)} className={inputClass} autoFocus />
                 <button onClick={() => rename(it)} className="rounded-lg bg-green-500/15 p-2 text-green-300" aria-label="Save"><Check size={14} /></button>
                 <button onClick={() => setEditId(null)} className="rounded-lg bg-slate-800 p-2 text-slate-300" aria-label="Cancel"><X size={14} /></button>
               </>

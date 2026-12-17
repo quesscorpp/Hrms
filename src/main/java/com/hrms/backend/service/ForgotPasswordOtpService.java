@@ -140,10 +140,20 @@ public class ForgotPasswordOtpService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "No account found with email: " + normalizedAccount));
 
-        String recipientEmail = (preferredEmail != null && !preferredEmail.isBlank())
-                ? normalizeEmail(preferredEmail)
-                : normalizeEmail(user.getEmail());
-        validateEmailFormat(recipientEmail, "Preferred email address is invalid");
+        String registeredEmail = normalizeEmail(user.getEmail());
+        validateEmailFormat(registeredEmail, "Registered account email address is invalid");
+
+        String recipientEmail = registeredEmail;
+        if (preferredEmail != null && !preferredEmail.isBlank()) {
+            String normalizedPreferred = normalizeEmail(preferredEmail);
+            validateEmailFormat(normalizedPreferred, "Preferred email address is invalid");
+            if (!normalizedPreferred.equals(registeredEmail)) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Preferred email does not belong to this account");
+            }
+            recipientEmail = normalizedPreferred;
+        }
 
         Instant now = Instant.now();
         OtpEntry existing = otpStore.get(normalizedAccount);

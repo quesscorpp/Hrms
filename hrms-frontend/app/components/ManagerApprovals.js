@@ -76,7 +76,7 @@ function RejectModal({ request, initialReason = "", onClose, onConfirm }) {
       className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
       onClick={() => !saving && onClose()}
     >
-      <form
+      <form role="dialog" aria-modal="true" aria-label="Approval details"
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0b1020] p-6 shadow-2xl"
@@ -528,7 +528,7 @@ export default function ManagerApprovals() {
       {/* side panel: full request + comment box */}
       {selected && (
         <div className="fixed inset-0 z-[70] flex justify-end bg-black/60 backdrop-blur-sm" onClick={() => setSelectedId(null)}>
-          <div
+          <div role="dialog" aria-modal="true" aria-label="Approval details"
             className="h-full w-full max-w-md overflow-y-auto border-l border-white/10 bg-[#0b1020] p-6"
             onClick={(e) => e.stopPropagation()}
           >

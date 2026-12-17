@@ -31,3 +31,20 @@ const LINE_MATCH = {
 // total of the lines whose name matches (pf | esi | tax)
 export const sumLines = (lines, kind) =>
   lines.filter((l) => LINE_MATCH[kind].test(l.name)).reduce((t, l) => t + l.amount, 0);
+
+// T-4.2  Rows of the comparison table. type: EARNING | DEDUCTION.  changed = amount differs (or line is new / removed)
+export const buildComparisonRows = (prev, cur) => {
+  const rows = [];
+  const add = (type, pList, cList) => {
+    const names = [...new Set([...pList.map((l) => l.name), ...cList.map((l) => l.name)])];
+    names.forEach((name) => {
+      const p = pList.find((l) => l.name === name)?.amount ?? null;
+      const c = cList.find((l) => l.name === name)?.amount ?? null;
+      const diff = Math.round(((c ?? 0) - (p ?? 0)) * 100) / 100;
+      rows.push({ key: `${type}-${name}`, type, name, prev: p, cur: c, diff, changed: Math.abs(diff) >= 0.005 });
+    });
+  };
+  add("EARNING", prev.earnings, cur.earnings);
+  add("DEDUCTION", prev.deductions, cur.deductions);
+  return rows;
+};

@@ -99,7 +99,9 @@ const normalize = (r) => {
   }
   if ((minutes === null || Number.isNaN(minutes)) && checkIn && checkOut) {
     const diff = toMin(checkOut) - toMin(checkIn);
-    minutes = diff >= 0 ? diff : diff + 24 * 60;
+    const gross = diff >= 0 ? diff : diff + 24 * 60;
+    const breaks = Number(r.totalBreakMinutes ?? r.breakMinutes ?? 0) || 0;
+    minutes = Math.max(0, gross - breaks); // active hours = time at work minus breaks
   }
 
   const emp = r.employee || {};
@@ -121,6 +123,7 @@ const normalize = (r) => {
     status: statusOf(r),
     workingMinutes: minutes === undefined || Number.isNaN(minutes) ? null : minutes,
     lateMinutes: r.lateMinutes ?? null,
+    breakMinutes: r.totalBreakMinutes ?? r.breakMinutes ?? null,
     source: String(r.method || r.source || "").toUpperCase(),
   };
 };
@@ -142,9 +145,14 @@ export const getAttendance = async ({ from, to }) => {
 export const getTodayAttendance = (employeeId) =>
   request(ENDPOINTS.attendanceToday(employeeId));
 
-// S-02: the backend can check the office geofence. A web browser can send GPS and a device id, but it
-// cannot read the Wi-Fi name, so "enforce Wi-Fi" only works from the mobile app.
-const deviceId = () => {
+// ---------- T-02 / T-03  Secure check-in + breaks ----------
+// Backend (Varma): POST /api/v1/attendance/check-in  (geofence, Wi-Fi, selfie, deviceId binding)
+//                  POST /api/v1/attendance/break/start | /break/end   (409 when a break is already open)
+//                  GET  /api/v1/attendance/today/{id}  -> { checkedIn, checkedOut, checkInTime, checkOutTime, status,
+//                                                         breaks[], onBreak, totalBreakMinutes, boundDeviceId }
+// A web browser cannot read the Wi-Fi name / BSSID, so the Wi-Fi rule is enforced by the server (it answers with a
+// message that contains "Wi-Fi") and the widget shows that message. Latitude/longitude come from the browser.
+export const getDeviceId = () => {
   try {
     let id = localStorage.getItem("hrms-device-id");
     if (!id) {
@@ -157,26 +165,65 @@ const deviceId = () => {
   }
 };
 
+// Old helper kept (other pages may import it): resolves {} when permission is denied.
 export const getBrowserLocation = () =>
   new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) return resolve({});
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => resolve({}), // permission denied: send nothing, the backend decides
+      () => resolve({}),
       { enableHighAccuracy: true, timeout: 8000 }
     );
   });
 
-export const checkIn = async (employeeId) => {
-  const where = await getBrowserLocation();
-  return request(ENDPOINTS.attendanceCheckIn, {
-    method: "POST",
-    body: JSON.stringify({ employeeId: Number(employeeId), ...where, deviceId: deviceId() }),
+// New helper for check-in: REJECTS with a clear message so the widget can block the check-in.
+export const requireBrowserLocation = () =>
+  new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      return reject(new Error("This browser cannot share your location, so you cannot check in from it."));
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
+      (err) =>
+        reject(
+          new Error(
+            err.code === 1
+              ? "Location permission is denied. Allow location in your browser settings to check in."
+              : "Could not read your location. Move to an open area and try again."
+          )
+        ),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
   });
+
+// selfie = a File/Blob (JPEG). Sent as multipart/form-data: employeeId, latitude, longitude, deviceId, selfie.
+// (If Varma's final contract uses other field names, change ONLY this function.)
+export const checkIn = async (employeeId, { selfie, latitude, longitude } = {}) => {
+  const form = new FormData();
+  form.append("employeeId", String(Number(employeeId)));
+  if (latitude !== undefined) form.append("latitude", String(latitude));
+  if (longitude !== undefined) form.append("longitude", String(longitude));
+  const device = getDeviceId();
+  if (device) form.append("deviceId", device);
+  if (selfie) form.append("selfie", selfie, "selfie.jpg");
+  return request(ENDPOINTS.attendanceCheckIn, { method: "POST", body: form });
 };
 
 export const checkOut = (employeeId) =>
   request(ENDPOINTS.attendanceCheckOut, {
+    method: "POST",
+    body: JSON.stringify({ employeeId: Number(employeeId) }),
+  });
+
+// 409 = a break is already open (start) / no open break (end)
+export const startBreak = (employeeId) =>
+  request("/api/v1/attendance/break/start", {
+    method: "POST",
+    body: JSON.stringify({ employeeId: Number(employeeId) }),
+  });
+
+export const endBreak = (employeeId) =>
+  request("/api/v1/attendance/break/end", {
     method: "POST",
     body: JSON.stringify({ employeeId: Number(employeeId) }),
   });

@@ -11,7 +11,14 @@ import { getMyOvertime, getMyRegularizations, submitOvertime, submitRegularizati
 import { useSession } from "@/services/features/utils/useSession";
 import { friendlyError } from "@/services/friendlyError";
 
-const today = () => new Date().toISOString().slice(0, 10);
+// local date (toISOString() is UTC: in India it gives YESTERDAY until 05:30 in the morning)
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+// The backend regularization endpoint accepts JSON only (a file upload gives
+// "Content-Type multipart/form-data is not supported"). Set this to true ONLY after Naresh adds proof upload.
+const PROOF_UPLOAD_SUPPORTED = true;
 const MISSED = [
   { value: "CHECK_IN", label: "Forgot to check in" },
   { value: "CHECK_OUT", label: "Forgot to check out" },
@@ -28,20 +35,20 @@ export default function MyRequestsPage() {
   const [mp, setMp] = useState({ attendanceDate: today(), missedType: "CHECK_IN", requestedCheckIn: "09:30", requestedCheckOut: "18:30", reason: "" });
   const [otList, setOtList] = useState([]);
   const [mpList, setMpList] = useState([]);
+  const [proof, setProof] = useState(null); // T-04 missed-punch proof file
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
-    try {
-      const [a, b] = await Promise.all([getMyOvertime(), getMyRegularizations()]);
-      // only my own rows (the list may also hold other people's rows for a manager)
-      const mine = (r) => r.employeeId === undefined || r.employeeId === null || Number(r.employeeId) === Number(employeeId);
-      setOtList(employeeId ? a.filter(mine) : a);
-      setMpList(employeeId ? b.filter(mine) : b);
-    } catch (e) {
-      setError(friendlyError(e, "My requests"));
-    }
+    // each list loads on its own, so one failing list does not hide the other
+    const [ra, rb] = await Promise.allSettled([getMyOvertime(), getMyRegularizations()]);
+    // only my own rows (the list may also hold other people's rows for a manager)
+    const mine = (r) => r.employeeId === undefined || r.employeeId === null || Number(r.employeeId) === Number(employeeId);
+    if (ra.status === "fulfilled") setOtList(employeeId ? ra.value.filter(mine) : ra.value);
+    if (rb.status === "fulfilled") setMpList(employeeId ? rb.value.filter(mine) : rb.value);
+    const failed = ra.status === "rejected" ? ra.reason : rb.status === "rejected" ? rb.reason : null;
+    if (failed) setError(`Could not load your request list. ${friendlyError(failed, "My requests")}`);
   }, [employeeId]);
 
   useEffect(() => {
@@ -54,6 +61,7 @@ export default function MyRequestsPage() {
     setNotice("");
     const hours = Number(ot.otHours);
     if (!ot.otDate || !(hours > 0 && hours <= 12)) return setError("Enter a date and overtime hours between 0.5 and 12.");
+    if (ot.otDate < today()) return setError("Overtime cannot be requested for a past date.");
     if (!ot.reason.trim()) return setError("Please write a reason.");
     setBusy("ot");
     try {
@@ -75,6 +83,7 @@ export default function MyRequestsPage() {
     if (!employeeId) return setError("Your login is not linked to an employee record. Ask HR to link your email.");
     if (!mp.attendanceDate) return setError("Choose the date you missed.");
     if (!mp.reason.trim()) return setError("Please write a reason.");
+    if (PROOF_UPLOAD_SUPPORTED && !proof) return setError("Please attach proof (PDF, JPG or PNG, up to 5 MB).");
     setBusy("mp");
     try {
       await submitRegularization({
@@ -84,9 +93,11 @@ export default function MyRequestsPage() {
         requestedCheckIn: withSeconds(mp.requestedCheckIn),
         requestedCheckOut: withSeconds(mp.requestedCheckOut),
         reason: mp.reason.trim(),
+        ...(PROOF_UPLOAD_SUPPORTED ? { proof } : {}),
       });
       setNotice("Missed-punch request sent to your manager.");
       setMp((v) => ({ ...v, reason: "" }));
+      setProof(null);
       await load();
     } catch (err) {
       setError(friendlyError(err, "Missed-punch request"));
@@ -109,7 +120,7 @@ export default function MyRequestsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label htmlFor="otDate" className={label}>Date</label>
-                <input id="otDate" type="date" max={today()} value={ot.otDate} onChange={(e) => setOt({ ...ot, otDate: e.target.value })} className={field} required />
+                <input id="otDate" type="date" min={today()} value={ot.otDate} onChange={(e) => setOt({ ...ot, otDate: e.target.value })} className={field} required />
               </div>
               <div>
                 <label htmlFor="otHours" className={label}>Hours</label>
@@ -154,6 +165,21 @@ export default function MyRequestsPage() {
               <label htmlFor="mpReason" className={label}>Reason</label>
               <textarea id="mpReason" rows={3} value={mp.reason} onChange={(e) => setMp({ ...mp, reason: e.target.value })} className={field} placeholder="e.g. Forgot badge punch at entry" required />
             </div>
+            {PROOF_UPLOAD_SUPPORTED && (
+            <div>
+              <label htmlFor="mpProof" className={label}>Proof (required)</label>
+              <input id="mpProof" type="file" accept="application/pdf,image/jpeg,image/png" required
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  if (f && !["application/pdf", "image/jpeg", "image/png"].includes(f.type)) { setProof(null); e.target.value = ""; return setError("Proof must be a PDF, JPG or PNG file."); }
+                  if (f && f.size > 5 * 1024 * 1024) { setProof(null); e.target.value = ""; return setError("Proof must be smaller than 5 MB."); }
+                  setError("");
+                  setProof(f);
+                }}
+                className={`${field} file:mr-3 file:rounded-full file:border-0 file:bg-sky-500 file:px-3 file:py-1 file:text-sm file:font-semibold file:text-white`} />
+              {proof && <p className="mt-1 text-xs text-slate-400">Selected: {proof.name}</p>}
+            </div>
+            )}
             <button type="submit" disabled={busy === "mp"} className="rounded-full bg-sky-500 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
               {busy === "mp" ? "Sending..." : "Send missed-punch request"}
             </button>

@@ -73,7 +73,7 @@ class ForgotPasswordOtpServiceTest {
         assertEquals(10, resp.expiresInMinutes());
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> service.sendOtp("varma@hrms.test", "alt@hrms.test"));
+                () -> service.sendOtp("varma@hrms.test", "VARMA@hrms.test"));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
     }
 
@@ -89,9 +89,19 @@ class ForgotPasswordOtpServiceTest {
         assertThrows(SdkClientException.class, () -> service.sendOtp("varma@hrms.test", null));
 
         ReflectionTestUtils.setField(service, "storageType", "local");
-        ForgotPasswordOtpService.SendOtpResponse resp = service.sendOtp("varma@hrms.test", "override@hrms.test");
-        assertEquals("override@hrms.test", resp.sentTo());
+        ForgotPasswordOtpService.SendOtpResponse resp = service.sendOtp("varma@hrms.test", "VARMA@HRMS.TEST");
+        assertEquals("varma@hrms.test", resp.sentTo());
         assertEquals("LOCAL_LOG", resp.deliveryMode());
+    }
+
+    @Test
+    void sendOtp_rejectsMismatchedPreferredEmail() {
+        User user = buildUser("varma@hrms.test", "Varma");
+        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> service.sendOtp("varma@hrms.test", "other@hrms.test"));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
 
     @Test
