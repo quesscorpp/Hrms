@@ -47,7 +47,19 @@ public class Payroll {
     private Double netSalary = 0.0;
 
     @Column(nullable = false)
-    private String status = "Draft"; // Draft, Locked, Paid
+    private String status = "Draft"; // Draft, Approved, Locked, Paid
+
+    @Column(name = "review_status", length = 32)
+    private String reviewStatus; // APPROVED, REJECTED, or null
+
+    @Column(name = "review_reason", length = 500)
+    private String reviewReason;
+
+    @Column(name = "reviewed_by", length = 255)
+    private String reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
 
     @OneToMany(mappedBy = "payroll", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<PayrollItem> items = new ArrayList<>();
@@ -81,6 +93,14 @@ public class Payroll {
     public void setNetSalary(Double netSalary) { this.netSalary = netSalary; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public String getReviewStatus() { return reviewStatus; }
+    public void setReviewStatus(String reviewStatus) { this.reviewStatus = reviewStatus; }
+    public String getReviewReason() { return reviewReason; }
+    public void setReviewReason(String reviewReason) { this.reviewReason = reviewReason; }
+    public String getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(String reviewedBy) { this.reviewedBy = reviewedBy; }
+    public LocalDateTime getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
     public List<PayrollItem> getItems() { return items; }
     public void setItems(List<PayrollItem> items) { this.items = items; }
     public LocalDateTime getProcessedAt() { return processedAt; }

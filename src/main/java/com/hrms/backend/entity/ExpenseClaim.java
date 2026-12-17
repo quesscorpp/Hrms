@@ -22,6 +22,12 @@ public class ExpenseClaim {
     @Transient
     private String employeeName;
 
+    @Transient
+    private String reviewedBy;
+
+    @Transient
+    private LocalDateTime reviewedAt;
+
     @Column(nullable = false, length = 200)
     private String title;
 
@@ -90,6 +96,10 @@ public class ExpenseClaim {
     public void setEmployeeId(Long employeeId) { this.employeeId = employeeId; }
     public String getEmployeeName() { return employeeName; }
     public void setEmployeeName(String employeeName) { this.employeeName = employeeName; }
+    public String getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(String reviewedBy) { this.reviewedBy = reviewedBy; }
+    public LocalDateTime getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
     public String getTitle() { return title; }
     public void setTitle(String title) { this.title = title; }
     public String getCategory() { return category; }
