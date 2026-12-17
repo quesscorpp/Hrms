@@ -18,7 +18,7 @@ const today = () => {
 };
 // The backend regularization endpoint accepts JSON only (a file upload gives
 // "Content-Type multipart/form-data is not supported"). Set this to true ONLY after Naresh adds proof upload.
-const PROOF_UPLOAD_SUPPORTED = false;
+const PROOF_UPLOAD_SUPPORTED = true;
 const MISSED = [
   { value: "CHECK_IN", label: "Forgot to check in" },
   { value: "CHECK_OUT", label: "Forgot to check out" },

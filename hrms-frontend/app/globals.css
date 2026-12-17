@@ -181,3 +181,18 @@ html[data-theme="light"] .themed .bg-\[\#0f1a2e\]\/95 { background-color: rgba(2
 html[data-theme="light"] .themed .bg-green-600.text-white,
 html[data-theme="light"] .themed .bg-red-600.text-white,
 html[data-theme="light"] .themed [data-tip].text-white { color: #ffffff; } /* solid fills keep white text */
+/* Dropdown lists (<select>): always readable, in dark and light theme */
+:root:not([data-theme="light"]) select {
+  color-scheme: dark;
+}
+:root:not([data-theme="light"]) select option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+html[data-theme="light"] select {
+  color-scheme: light;
+}
+html[data-theme="light"] select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
