@@ -5,18 +5,19 @@ import com.hrms.backend.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
-import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.services.ses.SesClient;
+import software.amazon.awssdk.services.ses.model.SendEmailRequest;
+import software.amazon.awssdk.services.ses.model.SendEmailResponse;
+import software.amazon.awssdk.services.ses.model.SesException;
 
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -29,26 +30,22 @@ class ForgotPasswordOtpServiceTest {
 
     @Mock private UserRepository userRepository;
     @Mock private PasswordEncoder passwordEncoder;
-    @Mock private HttpClient httpClient;
-    @Mock private HttpResponse<String> httpResponse;
+    @Mock private SesClient sesClient;
 
     private ForgotPasswordOtpService service;
 
     @BeforeEach
     void setUp() {
-        service = new ForgotPasswordOtpService(userRepository, passwordEncoder);
-        ReflectionTestUtils.setField(service, "httpClient", httpClient);
+        service = new ForgotPasswordOtpService(userRepository, passwordEncoder) {
+            @Override
+            SesClient createSesClient() {
+                return sesClient;
+            }
+        };
         ReflectionTestUtils.setField(service, "storageType", "local");
         ReflectionTestUtils.setField(service, "otpEmailMode", "local");
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 30L);
-        ReflectionTestUtils.setField(service, "brevoApiKey", "");
-        ReflectionTestUtils.setField(service, "brevoSenderEmail", "");
-        ReflectionTestUtils.setField(service, "brevoSenderName", "HRMS Support");
-        ReflectionTestUtils.setField(service, "smtpHost", "smtp.gmail.com");
-        ReflectionTestUtils.setField(service, "smtpPort", 465);
-        ReflectionTestUtils.setField(service, "smtpUsername", "");
-        ReflectionTestUtils.setField(service, "smtpPassword", "");
-        ReflectionTestUtils.setField(service, "senderEmail", "noreply@hrms.com");
+        ReflectionTestUtils.setField(service, "senderEmail", "kovuru.hemanth.product@qmail.quesscorp.com");
         ReflectionTestUtils.setField(service, "region", "ap-south-1");
         service.clearOtpStoreForTest();
     }
@@ -63,7 +60,7 @@ class ForgotPasswordOtpServiceTest {
     @Test
     void sendOtp_successLocalLogAndCooldown() {
         User user = buildUser("varma@hrms.test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
 
         ForgotPasswordOtpService.SendOtpResponse resp = service.sendOtp("VARMA@hrms.test", null);
 
@@ -75,29 +72,63 @@ class ForgotPasswordOtpServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> service.sendOtp("varma@hrms.test", "VARMA@hrms.test"));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+        verify(userRepository, never()).findAll();
     }
 
     @Test
-    void sendOtp_caseInsensitiveLookupAndAutoModes() {
-        User user = buildUser("Varma@Hrms.Test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.empty());
-        when(userRepository.findAll()).thenReturn(List.of(user));
+    void sendOtp_autoModeUsesAwsSesWhenStorageIsS3AndHidesDevOtp() {
+        User user = buildUser("Naresh.veeranki.product@qmail.quesscorp.com", "Naresh");
+        when(userRepository.findByEmailIgnoreCase("naresh.veeranki.product@qmail.quesscorp.com"))
+                .thenReturn(Optional.of(user));
+        when(sesClient.sendEmail(any(SendEmailRequest.class)))
+                .thenReturn(SendEmailResponse.builder().messageId("ses-msg-123").build());
+
         ReflectionTestUtils.setField(service, "otpEmailMode", "auto");
         ReflectionTestUtils.setField(service, "storageType", "s3");
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 0L);
 
-        assertThrows(SdkClientException.class, () -> service.sendOtp("varma@hrms.test", null));
+        ForgotPasswordOtpService.SendOtpResponse resp = service.sendOtp(
+                "Naresh.veeranki.product@qmail.quesscorp.com", null);
 
-        ReflectionTestUtils.setField(service, "storageType", "local");
-        ForgotPasswordOtpService.SendOtpResponse resp = service.sendOtp("varma@hrms.test", "VARMA@HRMS.TEST");
-        assertEquals("varma@hrms.test", resp.sentTo());
-        assertEquals("LOCAL_LOG", resp.deliveryMode());
+        assertEquals("AWS_SES", resp.deliveryMode());
+        assertNull(resp.devOtp());
+        assertEquals("naresh.veeranki.product@qmail.quesscorp.com", resp.sentTo());
+
+        ArgumentCaptor<SendEmailRequest> captor = ArgumentCaptor.forClass(SendEmailRequest.class);
+        verify(sesClient).sendEmail(captor.capture());
+        assertEquals("kovuru.hemanth.product@qmail.quesscorp.com", captor.getValue().source());
+        assertEquals("naresh.veeranki.product@qmail.quesscorp.com",
+                captor.getValue().destination().toAddresses().get(0));
+    }
+
+    @Test
+    void sendOtp_awsSesErrorsReturnBadGateway() {
+        User user = buildUser("varma@hrms.test", "Varma");
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
+        ReflectionTestUtils.setField(service, "otpEmailMode", "ses");
+        ReflectionTestUtils.setField(service, "resendCooldownSeconds", 0L);
+
+        ReflectionTestUtils.setField(service, "senderEmail", "noreply@example.com");
+        ResponseStatusException unconfigured = assertThrows(ResponseStatusException.class,
+                () -> service.sendOtp("varma@hrms.test", null));
+        assertEquals(HttpStatus.BAD_GATEWAY, unconfigured.getStatusCode());
+
+        ReflectionTestUtils.setField(service, "senderEmail", "kovuru.hemanth.product@qmail.quesscorp.com");
+        SesException sesEx = (SesException) SesException.builder()
+                .awsErrorDetails(AwsErrorDetails.builder().errorMessage("Email address is not verified").build())
+                .build();
+        when(sesClient.sendEmail(any(SendEmailRequest.class))).thenThrow(sesEx);
+
+        ResponseStatusException sesFailure = assertThrows(ResponseStatusException.class,
+                () -> service.sendOtp("varma@hrms.test", null));
+        assertEquals(HttpStatus.BAD_GATEWAY, sesFailure.getStatusCode());
+        assertTrue(sesFailure.getReason().contains("Email address is not verified"));
     }
 
     @Test
     void sendOtp_rejectsMismatchedPreferredEmail() {
         User user = buildUser("varma@hrms.test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> service.sendOtp("varma@hrms.test", "other@hrms.test"));
@@ -110,14 +141,14 @@ class ForgotPasswordOtpServiceTest {
                 () -> service.sendOtp("invalid-email", null));
         assertEquals(HttpStatus.BAD_REQUEST, badEmail.getStatusCode());
 
+        when(userRepository.findByEmailIgnoreCase("missing@hrms.test")).thenReturn(Optional.empty());
         when(userRepository.findByEmail("missing@hrms.test")).thenReturn(Optional.empty());
-        when(userRepository.findAll()).thenReturn(List.of());
         ResponseStatusException notFound = assertThrows(ResponseStatusException.class,
                 () -> service.sendOtp("missing@hrms.test", null));
         assertEquals(HttpStatus.NOT_FOUND, notFound.getStatusCode());
 
         User user = buildUser("varma@hrms.test", "");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
         ResponseStatusException badPreferred = assertThrows(ResponseStatusException.class,
                 () -> service.sendOtp("varma@hrms.test", "not-an-email"));
         assertEquals(HttpStatus.BAD_REQUEST, badPreferred.getStatusCode());
@@ -126,7 +157,7 @@ class ForgotPasswordOtpServiceTest {
     @Test
     void verifyOtp_successWrongOtpAndLockout() {
         User user = buildUser("varma@hrms.test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
         ReflectionTestUtils.setField(service, "resendCooldownSeconds", 0L);
 
         assertThrows(ResponseStatusException.class, () -> service.verifyOtp("varma@hrms.test", "123456"));
@@ -153,7 +184,7 @@ class ForgotPasswordOtpServiceTest {
     }
 
     @Test
-    void resetPasswordWithOtp_successAndValidationCases() throws Exception {
+    void resetPasswordWithOtp_successAndValidationCases() {
         ResponseStatusException blankEx = assertThrows(ResponseStatusException.class,
                 () -> service.resetPasswordWithOtp("", "123456", "secret1", "secret1"));
         assertEquals(HttpStatus.BAD_REQUEST, blankEx.getStatusCode());
@@ -171,7 +202,7 @@ class ForgotPasswordOtpServiceTest {
         assertEquals(HttpStatus.BAD_REQUEST, invalidOtpEx.getStatusCode());
 
         User user = buildUser("varma@hrms.test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailIgnoreCase("varma@hrms.test")).thenReturn(Optional.of(user));
         when(passwordEncoder.encode("newSecret123")).thenReturn("ENCODED_PW");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -185,37 +216,5 @@ class ForgotPasswordOtpServiceTest {
         assertEquals("ENCODED_PW", user.getPassword());
         assertNull(service.getActiveOtpForTest("varma@hrms.test"));
         verify(userRepository).save(user);
-    }
-
-    @Test
-    void brevoAndSmtpModes_successAndErrors() throws Exception {
-        User user = buildUser("varma@hrms.test", "Varma");
-        when(userRepository.findByEmail("varma@hrms.test")).thenReturn(Optional.of(user));
-        ReflectionTestUtils.setField(service, "resendCooldownSeconds", 0L);
-
-        ReflectionTestUtils.setField(service, "otpEmailMode", "brevo");
-        assertEquals(HttpStatus.BAD_GATEWAY,
-                assertThrows(ResponseStatusException.class, () -> service.sendOtp("varma@hrms.test", null)).getStatusCode());
-
-        ReflectionTestUtils.setField(service, "brevoApiKey", "test-key");
-        ReflectionTestUtils.setField(service, "brevoSenderEmail", "noreply@example.com");
-        assertEquals(HttpStatus.BAD_GATEWAY,
-                assertThrows(ResponseStatusException.class, () -> service.sendOtp("varma@hrms.test", null)).getStatusCode());
-
-        ReflectionTestUtils.setField(service, "brevoSenderEmail", "alerts@hrms.test");
-        when(httpResponse.statusCode()).thenReturn(201);
-        when(httpClient.<String>send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(httpResponse);
-
-        ForgotPasswordOtpService.SendOtpResponse brevoOk = service.sendOtp("varma@hrms.test", null);
-        assertEquals("BREVO_API", brevoOk.deliveryMode());
-
-        when(httpResponse.statusCode()).thenReturn(500);
-        when(httpResponse.body()).thenReturn("{\"error\":\"fail\"}");
-        assertEquals(HttpStatus.BAD_GATEWAY,
-                assertThrows(ResponseStatusException.class, () -> service.sendOtp("varma@hrms.test", null)).getStatusCode());
-
-        ReflectionTestUtils.setField(service, "otpEmailMode", "smtp");
-        assertEquals(HttpStatus.BAD_GATEWAY,
-                assertThrows(ResponseStatusException.class, () -> service.sendOtp("varma@hrms.test", null)).getStatusCode());
     }
 }

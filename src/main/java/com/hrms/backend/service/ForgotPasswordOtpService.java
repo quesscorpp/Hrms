@@ -20,26 +20,9 @@ import software.amazon.awssdk.services.ses.model.SendEmailRequest;
 import software.amazon.awssdk.services.ses.model.SendEmailResponse;
 import software.amazon.awssdk.services.ses.model.SesException;
 
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Base64;
-import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -52,7 +35,6 @@ public class ForgotPasswordOtpService {
     private static final Logger log = LoggerFactory.getLogger(ForgotPasswordOtpService.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
-    private static final URI BREVO_EMAIL_URI = URI.create("https://api.brevo.com/v3/smtp/email");
     private static final int OTP_EXPIRY_MINUTES = 10;
     private static final int MAX_VERIFY_ATTEMPTS = 5;
 
@@ -86,10 +68,6 @@ public class ForgotPasswordOtpService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
-    private final Map<String, String> dotEnvValues = loadDotEnv();
 
     @Value("${app.storage.type:local}")
     private String storageType;
@@ -100,28 +78,7 @@ public class ForgotPasswordOtpService {
     @Value("${app.otp.resend-cooldown-seconds:30}")
     private long resendCooldownSeconds;
 
-    @Value("${brevo.api.key:}")
-    private String brevoApiKey;
-
-    @Value("${brevo.sender.email:}")
-    private String brevoSenderEmail;
-
-    @Value("${brevo.sender.name:HRMS Support}")
-    private String brevoSenderName;
-
-    @Value("${otp.smtp.host:smtp.gmail.com}")
-    private String smtpHost;
-
-    @Value("${otp.smtp.port:465}")
-    private int smtpPort;
-
-    @Value("${otp.smtp.username:}")
-    private String smtpUsername;
-
-    @Value("${otp.smtp.password:}")
-    private String smtpPassword;
-
-    @Value("${aws.ses.sender-email:noreply@hrms.com}")
+    @Value("${aws.ses.sender-email:}")
     private String senderEmail;
 
     @Value("${aws.region:ap-south-1}")
@@ -223,6 +180,13 @@ public class ForgotPasswordOtpService {
         otpStore.clear();
     }
 
+    SesClient createSesClient() {
+        return SesClient.builder()
+                .region(Region.of(region))
+                .credentialsProvider(DefaultCredentialsProvider.create())
+                .build();
+    }
+
     private void validateOtpWithoutConsuming(String normalizedAccount, String suppliedOtp) {
         OtpEntry entry = otpStore.get(normalizedAccount);
         if (entry == null) {
@@ -249,16 +213,7 @@ public class ForgotPasswordOtpService {
                 ? user.getFullName().trim()
                 : "User";
 
-        String mode = resolveDeliveryMode();
-        if ("BREVO".equals(mode)) {
-            sendViaBrevo(recipientName, recipientEmail, otp);
-            return "BREVO_API";
-        }
-        if ("SMTP".equals(mode)) {
-            sendViaSmtps(recipientName, recipientEmail, otp);
-            return "GMAIL_SMTP";
-        }
-        if ("SES".equals(mode)) {
+        if ("SES".equals(resolveDeliveryMode())) {
             sendViaAwsSes(recipientName, recipientEmail, otp);
             return "AWS_SES";
         }
@@ -271,202 +226,30 @@ public class ForgotPasswordOtpService {
     }
 
     private String resolveDeliveryMode() {
-        if ("brevo".equalsIgnoreCase(otpEmailMode)) {
-            return "BREVO";
-        }
-        if ("smtp".equalsIgnoreCase(otpEmailMode)) {
-            return "SMTP";
-        }
         if ("ses".equalsIgnoreCase(otpEmailMode)) {
             return "SES";
         }
         if ("local".equalsIgnoreCase(otpEmailMode)) {
             return "LOCAL";
         }
-        if (!resolveConfig(brevoApiKey, "BREVO_API_KEY").isEmpty()) {
-            return "BREVO";
-        }
-        if (!resolveConfig(smtpUsername, "OTP_SMTP_USERNAME").isEmpty()
-                && !resolveConfig(smtpPassword, "OTP_SMTP_PASSWORD").isEmpty()) {
-            return "SMTP";
-        }
         return !"local".equalsIgnoreCase(storageType) ? "SES" : "LOCAL";
     }
 
-    private void sendViaBrevo(String recipientName, String recipientEmail, String otp) {
-        String apiKey = resolveConfig(brevoApiKey, "BREVO_API_KEY");
-        if (apiKey.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Brevo API key is not configured (set BREVO_API_KEY in env or .env)");
-        }
-        String fromEmail = resolveConfig(brevoSenderEmail, "BREVO_SENDER_EMAIL");
-        if (fromEmail.isEmpty()) {
-            fromEmail = senderEmail != null ? senderEmail.trim() : "";
-        }
-        if (fromEmail.isEmpty() || "noreply@example.com".equalsIgnoreCase(fromEmail)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Brevo sender email is not configured (set BREVO_SENDER_EMAIL in env or .env)");
-        }
-        String fromName = resolveConfig(brevoSenderName, "BREVO_SENDER_NAME");
-        if (fromName.isEmpty()) {
-            fromName = "HRMS Support";
-        }
-
-        String subject = "HRMS Password Reset OTP";
-        String textBody = buildTextBody(recipientName, otp);
-        String htmlBody = buildHtmlBody(recipientName, otp);
-
-        String payload = "{"
-                + "\"sender\":{\"name\":\"" + escapeJson(fromName) + "\",\"email\":\"" + escapeJson(fromEmail) + "\"},"
-                + "\"to\":[{\"email\":\"" + escapeJson(recipientEmail) + "\",\"name\":\"" + escapeJson(recipientName) + "\"}],"
-                + "\"subject\":\"" + escapeJson(subject) + "\","
-                + "\"htmlContent\":\"" + escapeJson(htmlBody) + "\","
-                + "\"textContent\":\"" + escapeJson(textBody) + "\""
-                + "}";
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(BREVO_EMAIL_URI)
-                .timeout(Duration.ofSeconds(15))
-                .header("api-key", apiKey)
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
-                .build();
-
-        try {
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.error("Brevo API returned HTTP {} for {}: {}", response.statusCode(), recipientEmail, response.body());
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_GATEWAY,
-                        "Failed to deliver OTP email via Brevo (HTTP " + response.statusCode() + ")");
-            }
-            log.info("Password reset OTP email sent via Brevo API to {}", recipientEmail);
-        } catch (ResponseStatusException e) {
-            throw e;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Brevo email request was interrupted");
-        } catch (IOException e) {
-            log.error("Failed to send OTP email via Brevo to {}: {}", recipientEmail, e.getMessage());
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Failed to deliver OTP email via Brevo: " + e.getMessage());
-        }
-    }
-
-    private void sendViaSmtps(String recipientName, String recipientEmail, String otp) {
-        String fromEmail = resolveConfig(smtpUsername, "OTP_SMTP_USERNAME");
-        String rawPassword = resolveConfig(smtpPassword, "OTP_SMTP_PASSWORD");
-        if (fromEmail.isEmpty() || rawPassword.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "OTP SMTP credentials are not configured (set OTP_SMTP_USERNAME and OTP_SMTP_PASSWORD)");
-        }
-
-        String appPassword = rawPassword.replaceAll("\\s+", "");
-        String subject = "HRMS Password Reset OTP";
-        String htmlBody = buildHtmlBody(recipientName, otp);
-
-        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
-        try (SSLSocket socket = (SSLSocket) factory.createSocket(smtpHost, smtpPort)) {
-            socket.setSoTimeout(15000);
-            socket.startHandshake();
-
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
-            BufferedWriter writer = new BufferedWriter(
-                    new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
-
-            expectCode(readSmtpResponse(reader), 220, "SMTP greeting failed");
-            sendSmtpCommand(writer, "EHLO localhost");
-            expectCode(readSmtpResponse(reader), 250, "SMTP EHLO failed");
-
-            sendSmtpCommand(writer, "AUTH LOGIN");
-            expectCode(readSmtpResponse(reader), 334, "SMTP AUTH LOGIN failed");
-
-            sendSmtpCommand(writer, Base64.getEncoder().encodeToString(fromEmail.getBytes(StandardCharsets.UTF_8)));
-            expectCode(readSmtpResponse(reader), 334, "SMTP username rejected");
-
-            sendSmtpCommand(writer, Base64.getEncoder().encodeToString(appPassword.getBytes(StandardCharsets.UTF_8)));
-            expectCode(readSmtpResponse(reader), 235, "SMTP authentication failed (check Gmail App Password)");
-
-            sendSmtpCommand(writer, "MAIL FROM:<" + fromEmail + ">");
-            expectCode(readSmtpResponse(reader), 250, "SMTP MAIL FROM rejected");
-
-            sendSmtpCommand(writer, "RCPT TO:<" + recipientEmail + ">");
-            expectCode(readSmtpResponse(reader), 250, "SMTP RCPT TO rejected");
-
-            sendSmtpCommand(writer, "DATA");
-            expectCode(readSmtpResponse(reader), 354, "SMTP DATA rejected");
-
-            StringBuilder data = new StringBuilder();
-            data.append("From: HRMS Support <").append(fromEmail).append(">\r\n");
-            data.append("To: <").append(recipientEmail).append(">\r\n");
-            data.append("Subject: ").append(subject).append("\r\n");
-            data.append("MIME-Version: 1.0\r\n");
-            data.append("Content-Type: text/html; charset=UTF-8\r\n");
-            data.append("\r\n");
-            data.append(htmlBody).append("\r\n");
-            data.append(".\r\n");
-
-            writer.write(data.toString());
-            writer.flush();
-            expectCode(readSmtpResponse(reader), 250, "SMTP message send failed");
-
-            sendSmtpCommand(writer, "QUIT");
-            log.info("Password reset OTP email sent via SMTP ({}) to {}", smtpHost, recipientEmail);
-        } catch (ResponseStatusException e) {
-            throw e;
-        } catch (IOException e) {
-            log.error("Failed to send OTP email via SMTP to {}: {}", recipientEmail, e.getMessage());
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Failed to deliver OTP email via SMTP: " + e.getMessage());
-        }
-    }
-
-    private void sendSmtpCommand(BufferedWriter writer, String command) throws IOException {
-        writer.write(command);
-        writer.write("\r\n");
-        writer.flush();
-    }
-
-    private String readSmtpResponse(BufferedReader reader) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = reader.readLine()) != null) {
-            sb.append(line).append("\n");
-            if (line.length() >= 4 && line.charAt(3) == ' ') {
-                break;
-            }
-        }
-        return sb.toString().trim();
-    }
-
-    private void expectCode(String response, int expectedCode, String errorContext) {
-        String prefix = String.valueOf(expectedCode);
-        if (response == null || !response.startsWith(prefix)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    errorContext + ": " + (response != null ? response : "no response"));
-        }
-    }
-
     private void sendViaAwsSes(String recipientName, String recipientEmail, String otp) {
+        if (senderEmail == null || senderEmail.isBlank()
+                || "noreply@example.com".equalsIgnoreCase(senderEmail.trim())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "AWS SES sender email is not configured (set AWS_SES_SENDER_EMAIL)");
+        }
+
         String subject = "HRMS Password Reset OTP";
         String textBody = buildTextBody(recipientName, otp);
         String htmlBody = buildHtmlBody(recipientName, otp);
 
-        try (SesClient sesClient = SesClient.builder()
-                .region(Region.of(region))
-                .credentialsProvider(DefaultCredentialsProvider.create())
-                .build()) {
-
+        try (SesClient sesClient = createSesClient()) {
             SendEmailRequest request = SendEmailRequest.builder()
-                    .source(senderEmail)
+                    .source(senderEmail.trim())
                     .destination(Destination.builder().toAddresses(recipientEmail).build())
                     .message(Message.builder()
                             .subject(Content.builder().charset("UTF-8").data(subject).build())
@@ -486,52 +269,6 @@ public class ForgotPasswordOtpService {
                     HttpStatus.BAD_GATEWAY,
                     "Failed to deliver OTP email via SES: " + awsMsg);
         }
-    }
-
-    private String resolveConfig(String springValue, String envKey) {
-        if (springValue != null && !springValue.isBlank()) {
-            return springValue.trim();
-        }
-        String sysEnv = System.getenv(envKey);
-        if (sysEnv != null && !sysEnv.isBlank()) {
-            return sysEnv.trim();
-        }
-        String fileVal = dotEnvValues.get(envKey);
-        return fileVal != null ? fileVal.trim() : "";
-    }
-
-    private static Map<String, String> loadDotEnv() {
-        Map<String, String> values = new HashMap<>();
-        String cmd = System.getProperty("sun.java.command", "").toLowerCase(Locale.ROOT);
-        if (cmd.contains("surefire") || cmd.contains("junit") || cmd.contains("remotetestrunner")) {
-            return values;
-        }
-        Path[] candidates = new Path[] { Path.of(".env"), Path.of("backend", ".env") };
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate)) {
-                try {
-                    for (String rawLine : Files.readAllLines(candidate, StandardCharsets.UTF_8)) {
-                        String line = rawLine.trim();
-                        if (line.isEmpty() || line.startsWith("#")) {
-                            continue;
-                        }
-                        int eq = line.indexOf('=');
-                        if (eq > 0) {
-                            String key = line.substring(0, eq).trim();
-                            String val = line.substring(eq + 1).trim();
-                            if ((val.startsWith("\"") && val.endsWith("\""))
-                                    || (val.startsWith("'") && val.endsWith("'"))) {
-                                val = val.substring(1, val.length() - 1);
-                            }
-                            values.putIfAbsent(key, val);
-                        }
-                    }
-                    break;
-                } catch (IOException ignored) {
-                }
-            }
-        }
-        return values;
     }
 
     private String buildTextBody(String recipientName, String otp) {
@@ -556,13 +293,8 @@ public class ForgotPasswordOtpService {
     }
 
     private Optional<User> findUserCaseInsensitive(String normalizedEmail) {
-        Optional<User> exact = userRepository.findByEmail(normalizedEmail);
-        if (exact.isPresent()) {
-            return exact;
-        }
-        return userRepository.findAll().stream()
-                .filter(u -> u.getEmail() != null && u.getEmail().trim().equalsIgnoreCase(normalizedEmail))
-                .findFirst();
+        return userRepository.findByEmailIgnoreCase(normalizedEmail)
+                .or(() -> userRepository.findByEmail(normalizedEmail));
     }
 
     private void validateEmailFormat(String email, String message) {
@@ -580,16 +312,5 @@ public class ForgotPasswordOtpService {
                 .replace("<", "&lt;")
                 .replace(">", "&gt;")
                 .replace("\"", "&quot;");
-    }
-
-    private String escapeJson(String input) {
-        if (input == null) {
-            return "";
-        }
-        return input.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
     }
 }
