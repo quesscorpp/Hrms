@@ -1,5 +1,6 @@
 package com.hrms.backend.service;
 
+import com.hrms.backend.dto.PayslipTemplateDto;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Payroll;
 import com.hrms.backend.entity.PayrollItem;
@@ -33,6 +34,7 @@ class PayslipServiceTest {
     @Mock private PayrollRepository payrollRepository;
     @Mock private EmployeeRepository employeeRepository;
     @Mock private StatutoryConfigService statutoryConfigService;
+    @Mock private PayslipTemplateService payslipTemplateService;
 
     private PayslipService payslipService;
     private Employee selfEmp;
@@ -42,10 +44,19 @@ class PayslipServiceTest {
 
     @BeforeEach
     void setUp() {
-        payslipService = new PayslipService(payrollRepository, employeeRepository, statutoryConfigService);
+        payslipService = new PayslipService(
+                payrollRepository,
+                employeeRepository,
+                statutoryConfigService,
+                payslipTemplateService
+        );
 
         selfEmp = new Employee();
         selfEmp.setId(5L);
+        selfEmp.setEmployeeCode("EMP005");
+        selfEmp.setDesignation("Software Developer");
+        selfEmp.setBankName("HDFC Bank");
+        selfEmp.setBankAccountNumber("123456784321");
         selfEmp.setEmail("dev@hrms.test");
 
         empAuth = new UsernamePasswordAuthenticationToken("dev@hrms.test", "N/A",
@@ -83,8 +94,11 @@ class PayslipServiceTest {
     @Test
     void getPayslipListDetailTextAndPdf() {
         when(employeeRepository.findFirstByEmailIgnoreCase("dev@hrms.test")).thenReturn(Optional.of(selfEmp));
+        when(employeeRepository.findById(5L)).thenReturn(Optional.of(selfEmp));
         when(payrollRepository.findByEmployeeIdOrderByPayrollMonthDescIdDesc(5L)).thenReturn(List.of(samplePayroll));
         when(payrollRepository.findById(90L)).thenReturn(Optional.of(samplePayroll));
+        when(payslipTemplateService.getDefaultTemplate())
+                .thenReturn(new PayslipTemplateDto(PayslipTemplateService.defaultFields()));
 
         // List own payslips
         List<PayslipService.PayslipSummaryItem> list = payslipService.getPayslipList(null, empAuth);
@@ -102,6 +116,7 @@ class PayslipServiceTest {
         byte[] pdf = payslipService.generatePayslipPdf(90L, hrAuth);
         assertNotNull(pdf);
         assertTrue(pdf.length > 200);
+        verify(payslipTemplateService).getDefaultTemplate();
     }
 
     @Test
