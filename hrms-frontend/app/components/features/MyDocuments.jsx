@@ -130,7 +130,7 @@ export default function MyDocuments() {
             <label htmlFor="docType" className="mb-1 block text-xs text-slate-400">Document type</label>
             <select id="docType" value={docType} onChange={(e) => setDocType(e.target.value)}
               className="w-full rounded-lg border border-white/15 bg-transparent px-3 py-2.5 text-sm text-slate-100">
-              {DOC_TYPES.map((t) => <option key={t} value={t} className="text-slate-900">{t}</option>)}
+              {DOC_TYPES.map((t) => <option key={t} value={t} className="bg-slate-900 text-slate-100">{t}</option>)}
             </select>
           </div>
           <div className="flex gap-2">

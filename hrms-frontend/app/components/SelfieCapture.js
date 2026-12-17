@@ -13,7 +13,17 @@ import useDialogA11y from "./common/useDialogA11y";
 
 const MAX_SIDE = 960; // keeps the upload small (well below the 5 MB limit)
 
-export default function SelfieCapture({ onCapture, onClose }) {
+// Defaults = the check-in selfie. The expense page reuses this dialog with facing="environment" (rear camera).
+export default function SelfieCapture({
+  onCapture,
+  onClose,
+  facing = "user",
+  title = "Take a selfie to check in",
+  hint = "Look at the camera in good light. Your photo is sent only to your HR record.",
+  buttonText = "Take selfie",
+  fileName = "selfie.jpg",
+}) {
+  const mirror = facing === "user";
   const dialogRef = useDialogA11y(onClose);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -38,7 +48,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
     try {
       stop();
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -56,7 +66,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
             : "Could not start the camera. Close other apps that use it and try again."
       );
     }
-  }, [canStream, stop]);
+  }, [canStream, stop, facing]);
 
   useEffect(() => {
     queueMicrotask(start);
@@ -81,7 +91,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
     setBusy(false);
     if (!blob) return setError("Could not take the photo. Try again.");
     stop();
-    onCapture(new File([blob], "selfie.jpg", { type: "image/jpeg" }));
+    onCapture(new File([blob], fileName, { type: "image/jpeg" }));
   };
 
   const pickFromCameraApp = async (e) => {
@@ -94,7 +104,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
       const bmp = await createImageBitmap(f);
       const blob = await toJpeg(bmp, bmp.width, bmp.height);
       stop();
-      onCapture(new File([blob || f], "selfie.jpg", { type: "image/jpeg" }));
+      onCapture(new File([blob || f], fileName, { type: "image/jpeg" }));
     } catch {
       stop();
       onCapture(f);
@@ -115,8 +125,8 @@ export default function SelfieCapture({ onCapture, onClose }) {
       >
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <h2 id="selfie-title" className="text-lg font-semibold text-slate-100">Take a selfie to check in</h2>
-            <p className="text-xs text-slate-400">Look at the camera in good light. Your photo is sent only to your HR record.</p>
+            <h2 id="selfie-title" className="text-lg font-semibold text-slate-100">{title}</h2>
+            <p className="text-xs text-slate-400">{hint}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close camera" className="rounded-full p-2 text-slate-400 hover:bg-white/10">
             <X size={18} />
@@ -129,7 +139,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
 
         {canStream && !error && (
           <div className="relative overflow-hidden rounded-xl bg-black">
-            <video ref={videoRef} playsInline muted aria-label="Camera preview" className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+            <video ref={videoRef} playsInline muted aria-label="Camera preview" className={`aspect-[4/3] w-full object-cover ${mirror ? "-scale-x-100" : ""}`} />
             {!ready && <p className="absolute inset-0 flex items-center justify-center text-sm text-slate-300" role="status">Starting camera...</p>}
           </div>
         )}
@@ -138,7 +148,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
           {canStream && !error && (
             <button type="button" onClick={snap} disabled={!ready || busy}
               className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-600 disabled:opacity-50">
-              <Camera size={16} /> {busy ? "Please wait..." : "Take selfie"}
+              <Camera size={16} /> {busy ? "Please wait..." : buttonText}
             </button>
           )}
           {error && canStream && (
@@ -149,7 +159,7 @@ export default function SelfieCapture({ onCapture, onClose }) {
           )}
           {!canStream && (
             <>
-              <input ref={fileRef} type="file" accept="image/*" capture="user" onChange={pickFromCameraApp} className="hidden" aria-label="Open camera app to take a selfie" />
+              <input ref={fileRef} type="file" accept="image/*" capture={facing} onChange={pickFromCameraApp} className="hidden" aria-label="Open camera app to take a selfie" />
               <button type="button" onClick={() => fileRef.current?.click()}
                 className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-sky-600">
                 <Camera size={16} /> Open camera app
