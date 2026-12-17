@@ -1,10 +1,12 @@
 package com.hrms.backend.service;
 
+import com.hrms.backend.dto.PayslipFieldDto;
+import com.hrms.backend.dto.PayslipTemplateDto;
 import com.hrms.backend.entity.Employee;
-import com.hrms.backend.exception.EmployeeNotLinkedException;
 import com.hrms.backend.entity.Payroll;
 import com.hrms.backend.entity.PayrollItem;
 import com.hrms.backend.entity.StatutoryConfig;
+import com.hrms.backend.exception.EmployeeNotLinkedException;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.PayrollRepository;
 import com.lowagie.text.Document;
@@ -14,6 +16,8 @@ import com.lowagie.text.FontFactory;
 import com.lowagie.text.PageSize;
 import com.lowagie.text.Paragraph;
 import com.lowagie.text.Phrase;
+import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.ColumnText;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
@@ -28,6 +32,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
@@ -50,13 +56,16 @@ public class PayslipService {
     private final PayrollRepository payrollRepository;
     private final EmployeeRepository employeeRepository;
     private final StatutoryConfigService statutoryConfigService;
+    private final PayslipTemplateService payslipTemplateService;
 
     public PayslipService(PayrollRepository payrollRepository,
                           EmployeeRepository employeeRepository,
-                          StatutoryConfigService statutoryConfigService) {
+                          StatutoryConfigService statutoryConfigService,
+                          PayslipTemplateService payslipTemplateService) {
         this.payrollRepository = payrollRepository;
         this.employeeRepository = employeeRepository;
         this.statutoryConfigService = statutoryConfigService;
+        this.payslipTemplateService = payslipTemplateService;
     }
 
     public List<PayslipSummaryItem> getPayslipList(Long requestedEmployeeId, Authentication auth) {
@@ -161,47 +170,111 @@ public class PayslipService {
     public byte[] generatePayslipPdf(Long payslipId, Authentication auth) {
         Map<String, Object> detail = getPayslipDetail(payslipId, auth);
 
+        Long empId = (Long) detail.get("employeeId");
+        Employee employee = empId != null ? employeeRepository.findById(empId).orElse(null) : null;
+
+        PayslipTemplateDto template = payslipTemplateService.getDefaultTemplate();
+        List<PayslipFieldDto> fields = (template != null && template.getFields() != null)
+                ? template.getFields()
+                : PayslipTemplateService.defaultFields();
+
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-            Document document = new Document(PageSize.A4, 40, 40, 40, 40);
-            PdfWriter.getInstance(document, baos);
+            Document document = new Document(PageSize.A4, 0, 0, 0, 0);
+            PdfWriter writer = PdfWriter.getInstance(document, baos);
             document.open();
+            writer.setPageEmpty(false);
 
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, Color.BLACK);
-            Font sectionFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Color.DARK_GRAY);
-            Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Color.BLACK);
-            Font regularFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.BLACK);
+            float pageWidth = PageSize.A4.getWidth();
+            float pageHeight = PageSize.A4.getHeight();
 
-            Paragraph title = new Paragraph("PAYSLIP STATEMENT", titleFont);
-            title.setAlignment(Element.ALIGN_CENTER);
-            title.setSpacingAfter(14f);
-            document.add(title);
-
-            PdfPTable metaTable = new PdfPTable(2);
-            metaTable.setWidthPercentage(100);
-            metaTable.setSpacingAfter(14f);
-            addMetaRow(metaTable, "Employee Name", String.valueOf(detail.get("employeeName")), boldFont, regularFont);
-            addMetaRow(metaTable, "Employee ID", String.valueOf(detail.get("employeeId")), boldFont, regularFont);
-            addMetaRow(metaTable, "Payroll Month", String.valueOf(detail.get("month")), boldFont, regularFont);
-            addMetaRow(metaTable, "Payslip ID", String.valueOf(detail.get("id")), boldFont, regularFont);
-            document.add(metaTable);
+            Font companyFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15, Color.BLACK);
+            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, Color.DARK_GRAY);
+            Font boldFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.BLACK);
+            Font regularFont = FontFactory.getFont(FontFactory.HELVETICA, 9, Color.BLACK);
+            Font netPayFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Color.BLACK);
 
             @SuppressWarnings("unchecked")
             List<SalaryLineItem> earnings = (List<SalaryLineItem>) detail.get("earnings");
-            document.add(createSectionHeading("Earnings", sectionFont));
-            document.add(createLineItemTable(earnings, boldFont, regularFont));
-
             @SuppressWarnings("unchecked")
             List<SalaryLineItem> deductions = (List<SalaryLineItem>) detail.get("deductions");
-            document.add(createSectionHeading("Deductions", sectionFont));
-            document.add(createLineItemTable(deductions, boldFont, regularFont));
 
-            document.add(createSectionHeading("Summary", sectionFont));
-            PdfPTable summaryTable = new PdfPTable(2);
-            summaryTable.setWidthPercentage(100);
-            addAmountRow(summaryTable, "Gross Salary", safeDouble((Double) detail.get("grossSalary")), boldFont, boldFont);
-            addAmountRow(summaryTable, "Total Deductions", safeDouble((Double) detail.get("totalDeductions")), boldFont, boldFont);
-            addAmountRow(summaryTable, "Net Pay", safeDouble((Double) detail.get("netSalary")), boldFont, boldFont);
-            document.add(summaryTable);
+            for (PayslipFieldDto field : fields) {
+                if (field == null || field.getKey() == null || Boolean.FALSE.equals(field.getVisible())) {
+                    continue;
+                }
+
+                float[] box = resolveFieldBox(field, pageWidth, pageHeight);
+                float llx = box[0];
+                float lly = box[1];
+                float urx = box[2];
+                float ury = box[3];
+
+                ColumnText ct = new ColumnText(writer.getDirectContent());
+                ct.setSimpleColumn(llx, lly, urx, ury);
+
+                switch (field.getKey()) {
+                    case "logo" -> {
+                        PdfPTable logoBox = new PdfPTable(1);
+                        logoBox.setWidthPercentage(100);
+                        PdfPCell cell = new PdfPCell(new Phrase("LOGO", titleFont));
+                        cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
+                        cell.setMinimumHeight(42f);
+                        cell.setBorderColor(Color.LIGHT_GRAY);
+                        logoBox.addCell(cell);
+                        ct.addElement(logoBox);
+                    }
+                    case "companyName" -> ct.addElement(new Paragraph("Your Company Pvt Ltd", companyFont));
+                    case "payslipTitle" -> ct.addElement(new Paragraph(
+                            "Payslip - " + formatPayrollMonth(String.valueOf(detail.get("month"))), titleFont));
+                    case "employeeName" -> ct.addElement(new Paragraph(
+                            "Name: " + String.valueOf(detail.get("employeeName")), regularFont));
+                    case "employeeId" -> {
+                        String empCode = (employee != null && employee.getEmployeeCode() != null && !employee.getEmployeeCode().isBlank())
+                                ? employee.getEmployeeCode()
+                                : String.valueOf(detail.get("employeeId"));
+                        ct.addElement(new Paragraph("Employee ID: " + empCode, regularFont));
+                    }
+                    case "designation" -> {
+                        String desig = (employee != null && employee.getDesignation() != null && !employee.getDesignation().isBlank())
+                                ? employee.getDesignation()
+                                : "-";
+                        ct.addElement(new Paragraph("Designation: " + desig, regularFont));
+                    }
+                    case "bankDetails" -> ct.addElement(new Paragraph(formatBankDetails(employee), regularFont));
+                    case "earnings" -> {
+                        ct.addElement(new Paragraph("Earnings", boldFont));
+                        ct.addElement(createLineItemTable(earnings, boldFont, regularFont));
+                    }
+                    case "deductions" -> {
+                        ct.addElement(new Paragraph("Deductions", boldFont));
+                        ct.addElement(createLineItemTable(deductions, boldFont, regularFont));
+                    }
+                    case "netPay" -> {
+                        PdfPTable netBox = new PdfPTable(2);
+                        netBox.setWidthPercentage(100);
+                        addAmountRow(netBox, "Gross Salary", safeDouble((Double) detail.get("grossSalary")), regularFont, regularFont);
+                        addAmountRow(netBox, "Total Deductions", safeDouble((Double) detail.get("totalDeductions")), regularFont, regularFont);
+                        addAmountRow(netBox, "Net Pay (INR)", safeDouble((Double) detail.get("netSalary")), netPayFont, netPayFont);
+                        ct.addElement(netBox);
+                    }
+                    case "signature" -> {
+                        PdfPTable sigBox = new PdfPTable(1);
+                        sigBox.setWidthPercentage(100);
+                        PdfPCell lineCell = new PdfPCell(new Phrase("Authorised Signatory", regularFont));
+                        lineCell.setBorder(Rectangle.TOP);
+                        lineCell.setBorderColorTop(Color.DARK_GRAY);
+                        lineCell.setPaddingTop(6f);
+                        lineCell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                        sigBox.addCell(lineCell);
+                        ct.addElement(sigBox);
+                    }
+                    default -> {
+                        continue;
+                    }
+                }
+                ct.go();
+            }
 
             document.close();
             return baos.toByteArray();
@@ -210,11 +283,68 @@ public class PayslipService {
         }
     }
 
-    private Paragraph createSectionHeading(String text, Font font) {
-        Paragraph p = new Paragraph(text, font);
-        p.setSpacingBefore(8f);
-        p.setSpacingAfter(6f);
-        return p;
+    private float[] resolveFieldBox(PayslipFieldDto field, float pageWidth, float pageHeight) {
+        double wPct = switch (field.getKey()) {
+            case "logo" -> 22.0;
+            case "companyName", "bankDetails" -> 46.0;
+            case "payslipTitle", "designation", "netPay" -> 40.0;
+            case "employeeName", "earnings", "deductions" -> 44.0;
+            case "employeeId" -> 36.0;
+            case "signature" -> 30.0;
+            default -> 40.0;
+        };
+        double hPct = switch (field.getKey()) {
+            case "logo", "bankDetails" -> 9.0;
+            case "companyName" -> 6.0;
+            case "payslipTitle", "employeeName", "employeeId", "designation" -> 5.0;
+            case "earnings", "deductions" -> 24.0;
+            case "netPay" -> 11.0;
+            case "signature" -> 8.0;
+            default -> 8.0;
+        };
+
+        double x = field.getX() != null ? field.getX() : 0.0;
+        double y = field.getY() != null ? field.getY() : 0.0;
+
+        float llx = (float) ((x / 100.0) * pageWidth);
+        float urx = Math.min(pageWidth - 10f, (float) (((x + wPct) / 100.0) * pageWidth));
+        float ury = (float) (pageHeight - ((y / 100.0) * pageHeight));
+        float lly = Math.max(15f, (float) (pageHeight - (((y + hPct) / 100.0) * pageHeight)));
+
+        if (urx <= llx + 20f) {
+            urx = Math.min(pageWidth - 10f, llx + 120f);
+        }
+        if (ury <= lly + 15f) {
+            lly = Math.max(15f, ury - 40f);
+        }
+        return new float[]{llx, lly, urx, ury};
+    }
+
+    private String formatPayrollMonth(String rawMonth) {
+        try {
+            YearMonth ym = YearMonth.parse(rawMonth);
+            return ym.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH));
+        } catch (Exception e) {
+            return rawMonth != null ? rawMonth : "";
+        }
+    }
+
+    private String formatBankDetails(Employee employee) {
+        if (employee == null) {
+            return "Bank: -\nA/c: -";
+        }
+        String bankName = (employee.getBankName() != null && !employee.getBankName().isBlank())
+                ? employee.getBankName()
+                : "-";
+        String acc = employee.getBankAccountNumber();
+        String maskedAcc = "-";
+        if (acc != null && !acc.isBlank()) {
+            String trimmed = acc.trim();
+            maskedAcc = trimmed.length() > 4
+                    ? "XXXX " + trimmed.substring(trimmed.length() - 4)
+                    : trimmed;
+        }
+        return "Bank: " + bankName + "\nA/c: " + maskedAcc;
     }
 
     private PdfPTable createLineItemTable(List<SalaryLineItem> items, Font boldFont, Font regularFont) {
@@ -243,15 +373,6 @@ public class PayslipService {
             }
         }
         return table;
-    }
-
-    private void addMetaRow(PdfPTable table, String label, String value, Font labelFont, Font valueFont) {
-        PdfPCell c1 = new PdfPCell(new Phrase(label, labelFont));
-        PdfPCell c2 = new PdfPCell(new Phrase(value != null ? value : "-", valueFont));
-        c1.setPadding(5f);
-        c2.setPadding(5f);
-        table.addCell(c1);
-        table.addCell(c2);
     }
 
     private void addAmountRow(PdfPTable table, String label, double amount, Font labelFont, Font valueFont) {

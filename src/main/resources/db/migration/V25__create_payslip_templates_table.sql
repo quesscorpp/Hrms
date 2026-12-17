@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS payslip_templates (
+    id BIGSERIAL PRIMARY KEY,
+    template_key VARCHAR(50) NOT NULL UNIQUE,
+    layout_json TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
