@@ -61,6 +61,9 @@ export const getEmployeeDocuments = async (employeeId) => {
         documentType: typeValue(d.docType),
         verificationStatus: status === "REUPLOAD_REQUESTED" ? "REQUEST_REUPLOAD" : status,
         fileUrl,
+        fileName: d.fileName || "",
+        scanStatus: String(d.scanStatus || "").toUpperCase(),
+        scanRemarks: d.scanRemarks || "",
         rejectionReason: d.remarks || d.rejectionReason || "",
       };
     })
