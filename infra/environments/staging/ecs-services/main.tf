@@ -41,6 +41,11 @@ data "aws_ecs_cluster" "this" {
   cluster_name = data.terraform_remote_state.ecs_base.outputs.cluster_name
 }
 
+# Sentry DSN secret, owned by Hemant. Reads metadata only (never the value).
+data "aws_secretsmanager_secret" "sentry_dsn" {
+  name = "hrms/staging/sentry-dsn"
+}
+
 locals {
   ecr_urls           = data.terraform_remote_state.ecr.outputs.repository_urls
   secret_arns        = data.terraform_remote_state.secrets.outputs.secret_arns
@@ -66,13 +71,14 @@ locals {
     SPRINGDOC_SWAGGER_UI_ENABLED = "false"
   }
 
-  # Secret ARNs only, never values. Sentry is added when its secret exists.
+  # Secret ARNs only, never values.
   app_secrets = {
     DB_URL      = local.secret_arns["db-url"]
     DB_USERNAME = local.secret_arns["db-username"]
     DB_PASSWORD = local.secret_arns["db-password"]
     JWT_SECRET  = local.secret_arns["jwt-secret"]
     REDIS_URL   = local.secret_arns["redis-url"]
+    SENTRY_DSN  = data.aws_secretsmanager_secret.sentry_dsn.arn
   }
 }
 
