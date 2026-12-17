@@ -32,10 +32,10 @@ export default function Header() {
 
   return (
     <>
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 backdrop-blur md:px-8">
+    <header role="banner" className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-white/10 bg-[#0b1020]/90 px-4 backdrop-blur md:px-8">
       <div className="ml-12 md:ml-0">
-        <p className="text-xs text-slate-500">Welcome back</p>
-        <h2 className="text-base font-medium text-slate-100">{title}</h2>
+        <p className="text-xs text-slate-400">Welcome back</p>
+        <p className="text-base font-medium text-slate-100">{title}</p>
       </div>
 
       <div className="flex items-center gap-4">
@@ -59,6 +59,7 @@ export default function Header() {
         <button
           type="button"
           onClick={handleLogout}
+          aria-label="Logout"
           className="flex items-center gap-2 rounded-full bg-slate-700/40 px-4 py-2 text-sm font-medium transition hover:bg-red-500/20 hover:text-red-300"
         >
           <LogOut size={16} />

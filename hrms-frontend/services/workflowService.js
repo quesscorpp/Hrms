@@ -67,7 +67,17 @@ export const saveGeofence = (data) => request(ENDPOINTS.geofence, { method: "PUT
 // ---------- Overtime + Missed-punch regularization (S-04) ----------
 // employee side: submit + list own requests (fields confirmed by backend: OtRequest / TimeRegularizationRequest)
 export const submitOvertime = (data) => post(ENDPOINTS.overtimeRequests, data); // { otDate, otHours, reason }
-export const submitRegularization = (data) => post(ENDPOINTS.regularizations, data); // { employeeId, attendanceDate, missedType, requestedCheckIn, requestedCheckOut, reason }
+// T-04: the missed-punch request carries a proof file (PDF / JPG / PNG, max 5 MB) -> multipart/form-data.
+// Fields: employeeId, attendanceDate, missedType, requestedCheckIn, requestedCheckOut, reason, proof
+// (Confirm the field name "proof" with Naresh when the regularization PR is final.)
+export const submitRegularization = (data) => {
+  const { proof, ...fields } = data || {};
+  if (!proof) return post(ENDPOINTS.regularizations, fields);
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => v !== undefined && v !== null && form.append(k, String(v)));
+  form.append("proof", proof);
+  return request(ENDPOINTS.regularizations, { method: "POST", body: form });
+};
 export const getMyOvertime = async () => toList(await request(ENDPOINTS.overtimeRequests));
 export const getMyRegularizations = async () => toList(await request(ENDPOINTS.regularizations));
 // HR: start an offboarding (the card then appears on the Kanban board)

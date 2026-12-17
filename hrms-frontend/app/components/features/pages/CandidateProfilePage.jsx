@@ -154,7 +154,7 @@ export default function CandidateProfilePage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
           onClick={closeConfirm}
         >
-          <div
+          <div role="dialog" aria-modal="true" aria-label="Confirm change"
             className="w-full max-w-md rounded-2xl bg-[#111833] p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >

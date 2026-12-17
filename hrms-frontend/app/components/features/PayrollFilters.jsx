@@ -40,7 +40,7 @@ export default function PayrollFilters({ filters, onChange, departments, shown, 
     <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
       <div>
         <label className="mb-1 block text-xs text-slate-400">Status</label>
-        <select value={filters.status} onChange={(e) => set({ status: e.target.value })} className={field}>
+        <select aria-label="Status" value={filters.status} onChange={(e) => set({ status: e.target.value })} className={field}>
           {STATUS_OPTIONS.map((o) => (
             <option key={o.value} value={o.value} className="text-black">{o.label}</option>
           ))}
@@ -48,7 +48,7 @@ export default function PayrollFilters({ filters, onChange, departments, shown, 
       </div>
       <div>
         <label className="mb-1 block text-xs text-slate-400">Department</label>
-        <select value={filters.department} onChange={(e) => set({ department: e.target.value })} className={field}>
+        <select aria-label="Department" value={filters.department} onChange={(e) => set({ department: e.target.value })} className={field}>
           <option value="ALL" className="text-black">All departments</option>
           {departments.map((d) => (
             <option key={d} value={d} className="text-black">{d}</option>
@@ -57,11 +57,11 @@ export default function PayrollFilters({ filters, onChange, departments, shown, 
       </div>
       <div>
         <label className="mb-1 block text-xs text-slate-400">{showNetRange ? "Net pay from (₹)" : "Gross pay from (₹)"}</label>
-        <input type="number" min="0" value={filters.minNet} onChange={(e) => set({ minNet: e.target.value })} className={`${field} w-32`} />
+        <input aria-label="Min net" type="number" min="0" value={filters.minNet} onChange={(e) => set({ minNet: e.target.value })} className={`${field} w-32`} />
       </div>
       <div>
         <label className="mb-1 block text-xs text-slate-400">{showNetRange ? "Net pay to (₹)" : "Gross pay to (₹)"}</label>
-        <input type="number" min="0" value={filters.maxNet} onChange={(e) => set({ maxNet: e.target.value })} className={`${field} w-32`} />
+        <input aria-label="Max net" type="number" min="0" value={filters.maxNet} onChange={(e) => set({ maxNet: e.target.value })} className={`${field} w-32`} />
       </div>
       <button
         onClick={() => onChange(EMPTY_FILTERS)}

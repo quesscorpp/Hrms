@@ -67,6 +67,6 @@ export const normalizeDetail = (d) => {
 
 export const normalizeRules = (d) => ({
   pfPercent: num(d?.pfPercent ?? d?.pfRate ?? 12),
-  esiPercent: num(d?.esiPercent ?? d?.esiRate ?? 1.75),
+  esiPercent: num(d?.esiPercent ?? d?.esiRate ?? 0.75),
   esiGrossThreshold: num(d?.esiGrossThreshold ?? d?.esiThreshold ?? 21000),
 });

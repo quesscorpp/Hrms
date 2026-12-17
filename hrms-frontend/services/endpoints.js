@@ -107,6 +107,10 @@ export const ENDPOINTS = {
   assetAssign: (id) => `/api/v1/assets/${id}/assign`, // POST { employeeId, conditionStatus, handoverNotes }
   assetReturn: (id) => `/api/v1/assets/${id}/return`, // POST { conditionStatus, handoverNotes }
   offboarding: "/api/v1/offboarding", // GET
+  offboardingByEmployee: (employeeId) => `/api/v1/offboarding/employee/${employeeId}`, // GET latest record (404 = none)
+  offboardingSummary: (id) => `/api/v1/offboarding/${id}`, // GET { offboarding, unreturnedAssetsCount, handoverReadOnly, blockers }
+  offboardingHandover: (id) => `/api/v1/offboarding/${id}/handover-notes`, // PUT { handoverNotes } (locks after first save)
+  expenseReceiptUpload: (id) => `/api/v1/expenses/${id}/receipt`, // POST multipart { file }  (<= 5 MB, PDF/JPEG/PNG/WEBP)
   offboardingRecord: (id) => `/api/v1/offboarding/${id}`, // PATCH { status }
   reports: "/api/v1/reports", // GET reportType, fromDate, toDate, departmentId, page, size
   organizationFeatureFlags: (orgId) => `/api/v1/organizations/${orgId}/feature-flags`, // GET

@@ -82,7 +82,7 @@ export default function AttendanceFilters({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="lg:col-span-2">
           <Label>Search</Label>
-          <input
+          <input aria-label="Search"
             name="search"
             value={draft.search}
             onChange={handleChange}
@@ -93,19 +93,19 @@ export default function AttendanceFilters({
 
         <div>
           <Label>From</Label>
-          <input type="date" name="dateFrom" value={draft.dateFrom}
+          <input aria-label="From" type="date" name="dateFrom" value={draft.dateFrom}
             onChange={handleChange} className={inputClass} />
         </div>
 
         <div>
           <Label>To</Label>
-          <input type="date" name="dateTo" value={draft.dateTo}
+          <input aria-label="To" type="date" name="dateTo" value={draft.dateTo}
             onChange={handleChange} className={inputClass} />
         </div>
 
         <div>
           <Label>Status</Label>
-          <select name="status" value={draft.status} onChange={handleChange} className={inputClass}>
+          <select aria-label="Status" name="status" value={draft.status} onChange={handleChange} className={inputClass}>
             {STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
@@ -115,7 +115,7 @@ export default function AttendanceFilters({
         <div className="lg:col-span-2">
           <Label>Department</Label>
           {departments.length > 0 ? (
-            <select name="department" value={draft.department}
+            <select aria-label="Department" name="department" value={draft.department}
               onChange={handleChange} className={inputClass}>
               <option value="">All Departments</option>
               {departments.map((d) => (
@@ -123,7 +123,7 @@ export default function AttendanceFilters({
               ))}
             </select>
           ) : (
-            <input name="department" value={draft.department} onChange={handleChange}
+            <input aria-label="Department name" name="department" value={draft.department} onChange={handleChange}
               placeholder="Department (leave empty for all)" className={inputClass} />
           )}
         </div>
