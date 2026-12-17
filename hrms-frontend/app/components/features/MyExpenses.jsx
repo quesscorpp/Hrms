@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Paperclip } from "lucide-react";
 import Alert from "./Alert.jsx";
 import { ListSkeleton } from "../Skeleton.js";
+import SelfieCapture from "../SelfieCapture.js";
 import useDialogA11y from "../common/useDialogA11y.js";
 import { useToast } from "./ToastProvider.jsx";
 import {
@@ -65,7 +66,7 @@ export default function MyExpenses({ employeeId }) {
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(null);
   const [attachFor, setAttachFor] = useState(null); // claim id that gets a receipt later
-  const camera = useRef(null);
+  const [showCam, setShowCam] = useState(false); // live camera dialog for "Take photo"
   const gallery = useRef(null);
   const later = useRef(null);
   const toast = useToast();
@@ -103,14 +104,23 @@ export default function MyExpenses({ employeeId }) {
     return "";
   };
 
-  const pick = async (e) => {
-    const raw = e.target.files?.[0];
-    e.target.value = ""; // the same photo can be picked again
-    if (!raw) return;
+  const accept = async (raw) => {
     const f = await prepareReceipt(raw);
     const problem = checkFile(f);
     setFieldErrors((x) => ({ ...x, receipt: problem }));
     setFile(problem ? null : f);
+  };
+
+  const pick = async (e) => {
+    const raw = e.target.files?.[0];
+    e.target.value = ""; // the same photo can be picked again
+    if (raw) await accept(raw);
+  };
+
+  // photo from the live camera dialog
+  const onCamera = async (photo) => {
+    setShowCam(false);
+    await accept(photo);
   };
 
   const validate = () => {
@@ -236,12 +246,21 @@ export default function MyExpenses({ employeeId }) {
           <div className="sm:col-span-2">
             <p id="receipt-label" className="mb-1 text-xs text-slate-400">Receipt (photo or PDF, up to 5 MB)</p>
             <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="receipt-label">
-              {/* capture="environment" opens the rear camera on phones; desktops just open a file picker */}
-              <input ref={camera} type="file" accept="image/*" capture="environment" onChange={pick} className="hidden" aria-label="Take a photo of the receipt" />
               <input ref={gallery} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={pick} className="hidden" aria-label="Choose a receipt file" />
-              <button type="button" onClick={() => camera.current?.click()} className="inline-flex items-center gap-2 rounded-full bg-sky-500 px-4 py-2 text-sm font-semibold text-white">
+              <button type="button" onClick={() => setShowCam(true)} className="inline-flex items-center gap-2 rounded-full bg-sky-500 px-4 py-2 text-sm font-semibold text-white">
                 <Camera size={16} aria-hidden="true" /> Take photo
               </button>
+              {showCam && (
+                <SelfieCapture
+                  facing="environment"
+                  title="Take a photo of the receipt"
+                  hint="Hold the receipt flat in good light so the amount is readable."
+                  buttonText="Take photo"
+                  fileName="receipt.jpg"
+                  onCapture={onCamera}
+                  onClose={() => setShowCam(false)}
+                />
+              )}
               <button type="button" onClick={() => gallery.current?.click()} className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-slate-200">
                 <Paperclip size={16} aria-hidden="true" /> Choose file
               </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Clock3, Coffee, LogIn, LogOut, Play, RefreshCw } from "lucide-react";
+import { Camera, Clock3, Coffee, LogOut, Play, RefreshCw } from "lucide-react";
 import Alert from "./common/Alert";
 import Button from "./common/Button";
 import StatusBadge from "./common/StatusBadge";
