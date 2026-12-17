@@ -38,8 +38,9 @@ public class TimeRegularizationController {
     @GetMapping
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<TimeRegularizationRequest>> list(@RequestParam(required = false) String status,
-                                                                @RequestParam(required = false) Long employeeId) {
-        return ResponseEntity.ok(regularizationService.listRequests(status, employeeId));
+                                                                @RequestParam(required = false) Long employeeId,
+                                                                Authentication auth) {
+        return ResponseEntity.ok(regularizationService.listRequests(status, employeeId, auth));
     }
 
     @Operation(summary = "Get pending missed-punch approvals for logged-in manager (never own requests)")

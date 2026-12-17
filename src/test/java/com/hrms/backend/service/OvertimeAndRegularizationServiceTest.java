@@ -1,5 +1,6 @@
 package com.hrms.backend.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.hrms.backend.entity.Attendance;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Organization;
@@ -29,6 +30,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -180,6 +182,60 @@ class OvertimeAndRegularizationServiceTest {
                 20L, LocalDate.now().minusDays(7), LocalDate.now(), new BigDecimal("3.50"));
         assertEquals(new BigDecimal("2.00"), split.paidOvertimeHours());
         assertEquals(new BigDecimal("1.50"), split.compOffHours());
+    }
+
+    @Test
+    void listRequests_scopesEmployeeRoleToOwnRows_andReturnsEmptyIfUnmapped() {
+        OtRequest ownOt = new OtRequest();
+        ownOt.setId(101L);
+        ownOt.setEmployee(emp);
+        ownOt.setStatus("PENDING");
+
+        TimeRegularizationRequest ownReg = new TimeRegularizationRequest();
+        ownReg.setId(201L);
+        ownReg.setEmployeeId(20L);
+        ownReg.setStatus("PENDING_MANAGER");
+
+        when(employeeRepository.findFirstByEmailIgnoreCase("emp@hrms.test")).thenReturn(Optional.of(emp));
+        when(otRepository.findByEmployee_IdOrderByOtDateDesc(20L)).thenReturn(List.of(ownOt));
+        when(regRepository.findByEmployeeIdOrderByAttendanceDateDesc(20L)).thenReturn(List.of(ownReg));
+        when(employeeRepository.findAllById(any())).thenReturn(List.of(emp));
+
+        // EMPLOYEE is always scoped to own ID even if another employeeId or null is passed
+        List<OtRequest> scopedOt = overtimeService.listRequests(null, 999L, empAuth);
+        assertEquals(1, scopedOt.size());
+        assertEquals(20L, scopedOt.get(0).getEmployeeId());
+
+        List<TimeRegularizationRequest> scopedReg = regularizationService.listRequests(null, 999L, empAuth);
+        assertEquals(1, scopedReg.size());
+        assertEquals(20L, scopedReg.get(0).getEmployeeId());
+
+        // Unmapped employee login returns empty list (200), not error
+        when(employeeRepository.findFirstByEmailIgnoreCase("emp@hrms.test")).thenReturn(Optional.empty());
+        assertTrue(overtimeService.listRequests(null, null, empAuth).isEmpty());
+        assertTrue(regularizationService.listRequests(null, null, empAuth).isEmpty());
+    }
+
+    @Test
+    void otRequest_ignoresLazyEntityFieldsInJson_andExposesFlatEmployeeFields() throws Exception {
+        assertTrue(OtRequest.class.getDeclaredField("employee").isAnnotationPresent(JsonIgnore.class));
+        assertTrue(OtRequest.class.getDeclaredField("attendance").isAnnotationPresent(JsonIgnore.class));
+
+        Organization lazyOrg = mock(Organization.class);
+        Employee detachedEmp = new Employee();
+        detachedEmp.setId(20L);
+        detachedEmp.setFirstName("Dev");
+        detachedEmp.setLastName("User");
+        detachedEmp.setOrganization(lazyOrg);
+
+        OtRequest req = new OtRequest();
+        req.setId(102L);
+        req.setEmployee(detachedEmp);
+        req.setStatus("PENDING");
+
+        assertEquals(20L, req.getEmployeeId());
+        assertEquals("Dev User", req.getEmployeeName());
+        verifyNoInteractions(lazyOrg);
     }
 
     // ==================== TIME REGULARIZATION TESTS ====================
