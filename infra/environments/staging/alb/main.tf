@@ -14,7 +14,6 @@ resource "aws_lb" "this" {
     for_each = var.alb_log_bucket != "" ? [1] : []
     content {
       bucket  = var.alb_log_bucket
-      prefix  = "alb"
       enabled = true
     }
   }
