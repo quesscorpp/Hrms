@@ -238,7 +238,7 @@ public class AuthController {
             return ResponseEntity.badRequest().body(errorResponse);
         }
 
-        if (userRepository.findByEmail(email).isPresent()) {
+        if (findUserByEmailCaseInsensitive(email).isPresent()) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
                     .body(Map.of("message", "Email already registered"));
         }
@@ -297,27 +297,32 @@ public class AuthController {
             return ResponseEntity.badRequest().body(response);
         }
 
-        Optional<User> userOptional = userRepository.findByEmail(email.trim());
+        String trimmedEmail = email.trim();
+        Optional<User> userOptional = findUserByEmailCaseInsensitive(trimmedEmail);
         if (userOptional.isEmpty()) {
             response.put("message", "No account found with email: " + email);
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
         }
 
+        String canonicalEmail = userOptional.get().getEmail();
         String token = UUID.randomUUID().toString();
-        resetTokens.put(token, new ResetTokenData(email.trim(), Instant.now().plus(15, ChronoUnit.MINUTES)));
+        resetTokens.put(token, new ResetTokenData(canonicalEmail, Instant.now().plus(15, ChronoUnit.MINUTES)));
 
-        String resetLink = frontendUrl + "/reset-password?token=" + token;
+        String normalizedBase = (frontendUrl != null && !frontendUrl.isBlank())
+                ? frontendUrl.trim().replaceAll("/+$", "")
+                : "http://localhost:3000";
+        String resetLink = normalizedBase + "/reset-password?token=" + token;
 
         log.info("==========================================================");
-        log.info("PASSWORD RESET REQUESTED FOR: {}", email.trim());
+        log.info("PASSWORD RESET REQUESTED FOR: {}", canonicalEmail);
         log.info("RESET LINK: {}", resetLink);
         log.info("TOKEN (expires in 15 mins): {}", token);
         log.info("==========================================================");
 
         String templateData = "{\"resetLink\":\"" + resetLink + "\"}";
-        emailService.sendTemplatedEmail(email.trim(), "PasswordResetTemplate", templateData);
+        emailService.sendTemplatedEmail(canonicalEmail, "PasswordResetTemplate", templateData);
 
-        response.put("message", "Password reset link sent to " + email.trim());
+        response.put("message", "Password reset link sent to " + canonicalEmail);
         return ResponseEntity.ok(response);
     }
 
@@ -339,7 +344,7 @@ public class AuthController {
             return ResponseEntity.badRequest().body(response);
         }
 
-        User user = userRepository.findByEmail(tokenData.email())
+        User user = findUserByEmailCaseInsensitive(tokenData.email())
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         user.setPassword(passwordEncoder.encode(newPassword));
@@ -348,5 +353,10 @@ public class AuthController {
 
         response.put("message", "Password has been reset successfully");
         return ResponseEntity.ok(response);
+    }
+
+    private Optional<User> findUserByEmailCaseInsensitive(String email) {
+        Optional<User> exact = userRepository.findByEmail(email);
+        return exact.isPresent() ? exact : userRepository.findByEmailIgnoreCase(email);
     }
 }
