@@ -25,28 +25,40 @@ public class EmailService {
     @Value("${aws.region}")
     private String region;
 
+    SesClient createSesClient() {
+        return SesClient.builder()
+                .region(Region.of(region))
+                .credentialsProvider(DefaultCredentialsProvider.create())
+                .build();
+    }
+
     public String sendTemplatedEmail(String toAddress, String templateName, String templateDataJson) {
         if ("local".equalsIgnoreCase(storageType)) {
             log.info("[LOCAL EMAIL MOCK] To: {} | Template: {} | Data: {}", toAddress, templateName, templateDataJson);
             return "local-mock-email-id";
         }
 
-        try (SesClient sesClient = SesClient.builder()
-                .region(Region.of(region))
-                .credentialsProvider(DefaultCredentialsProvider.create())
-                .build()) {
+        if (senderEmail == null || senderEmail.isBlank()
+                || "noreply@example.com".equalsIgnoreCase(senderEmail.trim())) {
+            throw new IllegalStateException("AWS SES sender email is not configured (set AWS_SES_SENDER_EMAIL)");
+        }
 
+        try (SesClient sesClient = createSesClient()) {
             SendTemplatedEmailRequest request = SendTemplatedEmailRequest.builder()
-                    .source(senderEmail)
+                    .source(senderEmail.trim())
                     .destination(d -> d.toAddresses(toAddress))
                     .template(templateName)
                     .templateData(templateDataJson)
                     .build();
 
             SendTemplatedEmailResponse response = sesClient.sendTemplatedEmail(request);
+            log.info("Templated email '{}' sent via AWS SES to {} (messageId={})",
+                    templateName, toAddress, response.messageId());
             return response.messageId();
         } catch (SesException e) {
-            throw new RuntimeException("Failed to send email via SES: " + e.awsErrorDetails().errorMessage());
+            String awsMsg = e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage();
+            log.error("Failed to send templated email '{}' via SES to {}: {}", templateName, toAddress, awsMsg);
+            throw new RuntimeException("Failed to send email via SES: " + awsMsg, e);
         }
     }
 }
