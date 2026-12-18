@@ -6,10 +6,11 @@ SELECT v.name
 FROM (VALUES ('SUPER_ADMIN'), ('HR_ADMIN'), ('MANAGER'), ('EMPLOYEE')) AS v(name)
 WHERE NOT EXISTS (SELECT 1 FROM roles r WHERE r.name = v.name);
 
--- 2. Test users (password: Admin@123)
+-- 2. Local development test users ONLY (never run in staging/production).
+-- Replace <BCRYPT_PASSWORD_HASH> locally with a BCrypt hash generated on your machine before running.
 INSERT INTO users (full_name, email, password, role_id)
 SELECT v.full_name, v.email,
-       '$2b$10$HjGWWkMJjJiau7vDKrOXdueCmEx1abmsdQx.kG9nwWh9VIcXeDGL.',
+       '<BCRYPT_PASSWORD_HASH>',
        (SELECT r.id FROM roles r WHERE r.name = v.role ORDER BY r.id LIMIT 1)
 FROM (VALUES
   ('System Admin',  'admin@company.com',    'SUPER_ADMIN'),
