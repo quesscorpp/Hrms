@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Info, AlertTriangle, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Info, AlertTriangle, X, RotateCw } from "lucide-react";
 
 const styles = {
   error: {
@@ -26,6 +26,7 @@ export default function Alert({
   message,
   title,
   onClose,
+  onRetry, // optional: shows a "Try again" button
   className = "",
 }) {
   if (!message) return null;
@@ -42,6 +43,16 @@ export default function Alert({
       <div className="min-w-0 flex-1">
         {title && <p className="mb-0.5 font-semibold">{title}</p>}
         <p>{message}</p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-current px-3 py-1 text-xs font-semibold transition hover:bg-white/10"
+          >
+            <RotateCw size={12} />
+            Try again
+          </button>
+        )}
       </div>
       {onClose && (
         <button

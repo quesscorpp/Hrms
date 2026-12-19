@@ -2,13 +2,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { readSession } from "@/services/features/utils/useSession";
 import MainLayout from "../components/MainLayout";
 import AttendanceWidget from "../components/AttendanceWidget";
-import { Users, Briefcase, UserPlus, FileCheck2 } from "lucide-react";
+import {
+  Users,
+  Briefcase,
+  UserPlus,
+  FileCheck2,
+  CheckSquare,
+  Banknote,
+  BarChart3,
+  ArrowUpRight,
+} from "lucide-react";
 import { getDashboardData } from "@/services/dashboardService";
 import { TableRowsSkeleton } from "../components/Skeleton";
+import Alert from "../components/common/Alert";
 
 const STAGES = [
   { key: "APPLIED", label: "Applied", dot: "bg-sky-400" },
@@ -19,16 +30,36 @@ const STAGES = [
 
 const up = (value) => String(value || "").toUpperCase();
 
+// buttons at the top of the page. "roles" = who sees the button.
+const QUICK_ACTIONS = [
+  { label: "Add employee", href: "/employees/new", icon: UserPlus, roles: ["SUPER_ADMIN", "HR_ADMIN"] },
+  { label: "Review documents", href: "/documents", icon: FileCheck2, roles: ["SUPER_ADMIN", "HR_ADMIN"] },
+  { label: "Approvals", href: "/manager/approvals", icon: CheckSquare, roles: ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"] },
+  { label: "Process payroll", href: "/payroll", icon: Banknote, roles: ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"] },
+  { label: "Recruitment", href: "/recruitment", icon: Briefcase, roles: ["SUPER_ADMIN", "HR_ADMIN"] },
+  { label: "Reports", href: "/reports", icon: BarChart3, roles: ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN"] },
+];
+
 export default function DashboardPage() {
   const router = useRouter();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [hello, setHello] = useState({ greeting: "Dashboard", date: "", role: "" });
 
   // T-37: employees and managers have their own dashboard
   useEffect(() => {
     queueMicrotask(() => {
-      if (["EMPLOYEE", "MANAGER"].includes(readSession().role)) router.replace("/my-dashboard");
+      const { role, fullName } = readSession();
+      if (["EMPLOYEE", "MANAGER"].includes(role)) router.replace("/my-dashboard");
+      const hour = new Date().getHours();
+      const part = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+      const first = String(fullName || "").split(" ")[0];
+      setHello({
+        greeting: first ? `${part}, ${first}` : part,
+        date: new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+        role: String(role || ""),
+      });
     });
   }, [router]);
 
@@ -75,6 +106,7 @@ export default function DashboardPage() {
       value: show(employees ? employees.length : null),
       icon: Users,
       iconStyle: "bg-sky-500/15 text-sky-400",
+      href: "/employees",
     },
     {
       label: "Open Positions",
@@ -87,6 +119,7 @@ export default function DashboardPage() {
       ),
       icon: Briefcase,
       iconStyle: "bg-green-500/15 text-green-400",
+      href: "/recruitment",
     },
     {
       label: "Candidates in Pipeline",
@@ -99,6 +132,7 @@ export default function DashboardPage() {
       ),
       icon: UserPlus,
       iconStyle: "bg-orange-500/15 text-orange-400",
+      href: "/recruitment",
     },
     {
       label: "Documents Pending",
@@ -111,6 +145,7 @@ export default function DashboardPage() {
       ),
       icon: FileCheck2,
       iconStyle: "bg-red-500/15 text-red-400",
+      href: "/documents",
     },
   ];
 
@@ -122,19 +157,39 @@ export default function DashboardPage() {
 
   return (
     <MainLayout>
-      <div className="mb-8">
+      <div className="mb-6">
         <h1 className="inline-block border-b-[3px] border-green-500 pb-1 text-2xl font-medium text-slate-100 md:text-3xl">
-          Dashboard
+          {hello.greeting}
         </h1>
         <p className="mt-3 text-sm text-slate-400">
-          Here is a summary of your workforce activity.
+          {hello.date ? `${hello.date} · ` : ""}Here is a summary of your workforce activity.
         </p>
       </div>
 
+      {/* Quick actions */}
+      <nav aria-label="Quick actions" className="mb-8 flex flex-wrap gap-2.5">
+        {QUICK_ACTIONS.filter((a) => a.roles.includes(hello.role)).map((a) => {
+          const Icon = a.icon;
+          return (
+            <Link
+              key={a.href}
+              href={a.href}
+              className="group flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:-translate-y-0.5 hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-white"
+            >
+              <Icon size={16} className="text-sky-400" />
+              {a.label}
+            </Link>
+          );
+        })}
+      </nav>
+
       {error && (
-        <div className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
-          {error}
-        </div>
+        <Alert
+          type="error"
+          message={error}
+          onRetry={() => window.location.reload()}
+          className="mb-5"
+        />
       )}
 
       {/* Attendance widget */}
@@ -148,10 +203,15 @@ export default function DashboardPage() {
           const Icon = item.icon;
 
           return (
-            <div
+            <Link
               key={item.label}
-              className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-5"
+              href={item.href}
+              className="group relative flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-5 transition duration-300 hover:-translate-y-1 hover:border-sky-500/40 hover:bg-white/[0.07] hover:shadow-lg hover:shadow-sky-500/10"
             >
+              <ArrowUpRight
+                size={15}
+                className="absolute right-3 top-3 text-slate-600 opacity-0 transition group-hover:opacity-100"
+              />
               <div>
                 <p className="text-sm text-slate-400">
                   {item.label}
@@ -166,7 +226,7 @@ export default function DashboardPage() {
               >
                 <Icon size={22} />
               </div>
-            </div>
+            </Link>
           );
         })}
       </div>

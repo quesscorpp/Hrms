@@ -1,7 +1,7 @@
 // Grey pulsing placeholders shown while data is loading.
 
 export function Skeleton({ className = "" }) {
-  return <div className={`animate-pulse rounded-lg bg-white/10 ${className}`} />;
+  return <div className={`skeleton-shimmer rounded-lg ${className}`} />;
 }
 
 // 4 columns with 2 fake cards each (Recruitment board)

@@ -3,11 +3,12 @@
 // T-9.1  React Error Boundary: a crash inside a page shows a friendly message instead of a blank white screen.
 // The sidebar and header stay usable because MainLayout wraps only the page content.
 import { Component } from "react";
+import { AlertTriangle } from "lucide-react";
 
 export function ErrorFallback({ onRetry, error }) {
   return (
     <div role="alert" className="mx-auto my-10 max-w-lg rounded-2xl border border-white/10 bg-[#111833] p-8 text-center shadow-sm">
-      <p className="text-4xl" aria-hidden="true">⚠️</p>
+      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-500/10 text-red-400" aria-hidden="true"><AlertTriangle size={26} /></span>
       <h1 className="mt-3 text-xl font-semibold text-slate-100">Something went wrong</h1>
       <p className="mt-2 text-sm text-slate-400">
         This page hit an unexpected problem. Your data is safe. Please try again, or reload the page.
