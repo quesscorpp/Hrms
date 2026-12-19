@@ -80,6 +80,16 @@ const adminOrgQuery = () => {
   }
 };
 
+// POST /api/v1/holidays  (HR Admin / Super Admin only)  body: { holidayDate: "2026-12-25", name, occasion, active }
+export const createHoliday = ({ date, name, occasion }) =>
+  request(`${ENDPOINTS.holidays}?${new URLSearchParams(adminOrgQuery()).toString()}`, {
+    method: "POST",
+    body: JSON.stringify({ holidayDate: date, name: name.trim(), occasion: (occasion || "").trim(), active: true }),
+  });
+
+// DELETE /api/v1/holidays/{id}  (HR Admin / Super Admin only)
+export const deleteHoliday = (id) => request(`${ENDPOINTS.holidays}/${id}`, { method: "DELETE" });
+
 export const getHolidays = async (year) => {
   const query = new URLSearchParams({ year, ...adminOrgQuery() }).toString();
   const data = await request(`${ENDPOINTS.holidays}?${query}`);
