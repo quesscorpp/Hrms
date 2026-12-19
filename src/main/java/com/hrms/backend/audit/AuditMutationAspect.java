@@ -11,9 +11,14 @@ import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -36,13 +41,28 @@ public class AuditMutationAspect {
     );
 
     private final AuditLogRepository auditLogRepository;
+    private final PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper;
 
     @PersistenceContext
     private EntityManager entityManager;
 
+    @Autowired
+    public AuditMutationAspect(AuditLogRepository auditLogRepository,
+                               ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
+        this(auditLogRepository, transactionManagerProvider != null
+                ? transactionManagerProvider.getIfAvailable()
+                : null);
+    }
+
     public AuditMutationAspect(AuditLogRepository auditLogRepository) {
+        this(auditLogRepository, (PlatformTransactionManager) null);
+    }
+
+    AuditMutationAspect(AuditLogRepository auditLogRepository,
+                        PlatformTransactionManager transactionManager) {
         this.auditLogRepository = auditLogRepository;
+        this.transactionManager = transactionManager;
         this.objectMapper = new ObjectMapper()
                 .findAndRegisterModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -66,32 +86,48 @@ public class AuditMutationAspect {
 
         Object result = joinPoint.proceed();
 
-        Long resolvedEntityId = extractIdFromObject(result);
-        if (resolvedEntityId == null) {
-            resolvedEntityId = (targetId != null) ? targetId : 0L;
+        try {
+            Long resolvedEntityId = extractIdFromObject(result);
+            if (resolvedEntityId == null) {
+                resolvedEntityId = (targetId != null) ? targetId : 0L;
+            }
+
+            String newSnapshot = sanitizeAndSerialize(result);
+            String actor = resolveActor();
+            String action = (entityType + "_" + methodName).toUpperCase(Locale.ROOT);
+
+            AuditLog entry = new AuditLog(
+                    action,
+                    entityType,
+                    resolvedEntityId,
+                    actor,
+                    "AOP mutation captured on " + targetClass + "." + methodName,
+                    previousSnapshot,
+                    newSnapshot
+            );
+            entry.setUserId(actor);
+
+            saveAuditEntrySafely(entry);
+
+            // Zero PII in application logs
+            log.info("Audit recorded: action={}, entityType={}, entityId={}, userId={}",
+                    action, entityType, resolvedEntityId, actor);
+        } catch (Exception ex) {
+            // Never let audit logging break the primary business transaction (e.g., payroll run)
+            log.error("Failed to record audit log for {}.{}: {}", targetClass, methodName, ex.getMessage(), ex);
         }
 
-        String newSnapshot = sanitizeAndSerialize(result);
-        String actor = resolveActor();
-        String action = (entityType + "_" + methodName).toUpperCase(Locale.ROOT);
-
-        AuditLog entry = new AuditLog(
-                action,
-                entityType,
-                resolvedEntityId,
-                actor,
-                "AOP mutation captured on " + targetClass + "." + methodName,
-                previousSnapshot,
-                newSnapshot
-        );
-        entry.setUserId(actor);
-        auditLogRepository.save(entry);
-
-        // Zero PII in application logs
-        log.info("Audit recorded: action={}, entityType={}, entityId={}, userId={}",
-                action, entityType, resolvedEntityId, actor);
-
         return result;
+    }
+
+    private void saveAuditEntrySafely(AuditLog entry) {
+        if (transactionManager != null) {
+            TransactionTemplate requiresNewTx = new TransactionTemplate(transactionManager);
+            requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            requiresNewTx.executeWithoutResult(status -> auditLogRepository.save(entry));
+        } else {
+            auditLogRepository.save(entry);
+        }
     }
 
     private String captureBeforeState(String entityType, Long id, Object[] args) {
