@@ -3,7 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Mail, Lock, Building2, ArrowLeft, Check } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Mail,
+  Lock,
+  Building2,
+  ArrowLeft,
+  Check,
+  Users,
+  CalendarCheck,
+  Banknote,
+  ShieldCheck,
+} from "lucide-react";
 
 import { loginUser } from "@/services/authService";
 import { poppins } from "../components/fonts";
@@ -93,9 +105,16 @@ export default function LoginPage() {
 
   const busy = loading || success;
 
+  // text on the left panel (wide screens only)
+  const perks = [
+    { icon: Users, title: "All your people in one place", text: "Profiles, documents and requests together." },
+    { icon: CalendarCheck, title: "Attendance and leave", text: "Check in, apply and approve online." },
+    { icon: Banknote, title: "Payroll and payslips", text: "Reviewed, approved and shared securely." },
+  ];
+
   return (
     <div
-            className={`${poppins.className} themed relative flex min-h-screen items-center justify-center overflow-hidden bg-[#0b1020] px-4 py-8 text-slate-200`}
+            className={`${poppins.className} themed relative grid min-h-screen overflow-hidden bg-[#0b1020] text-slate-200 lg:grid-cols-2`}
     >
       {/* animations used on this page */}
       <style>{`
@@ -125,6 +144,53 @@ export default function LoginPage() {
       {/* background glow */}
       <div className="pointer-events-none absolute -left-40 -top-40 h-[500px] w-[500px] rounded-full bg-sky-600/20 blur-3xl" />
 
+      {/* Left: welcome panel (shown on wide screens) */}
+      <aside className="relative hidden flex-col justify-center border-r border-white/10 bg-white/[0.03] px-12 xl:px-20 lg:flex">
+        <div className="pointer-events-none absolute -bottom-32 -right-24 h-80 w-80 rounded-full bg-indigo-600/15 blur-3xl" />
+        <div className="relative max-w-md">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500 text-white">
+              <Building2 size={20} />
+            </div>
+            <span className="text-xl font-semibold text-white">HRMS</span>
+          </div>
+
+          <h2 className="mt-8 text-3xl font-semibold leading-tight tracking-tight text-white">
+            Run your HR work{" "}
+            <span className="bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">
+              without the chaos
+            </span>
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-slate-400">
+            Sign in to manage employees, attendance, leave and payroll from one clean dashboard.
+          </p>
+
+          <ul className="mt-8 space-y-4">
+            {perks.map((perk) => {
+              const Icon = perk.icon;
+              return (
+                <li key={perk.title} className="flex items-start gap-4">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400">
+                    <Icon size={19} />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-medium text-slate-100">{perk.title}</span>
+                    <span className="block text-xs text-slate-500">{perk.text}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="mt-10 flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs text-slate-400">
+            <ShieldCheck size={18} className="shrink-0 text-green-400" />
+            Secure sign in. You only see the pages that belong to your role.
+          </div>
+        </div>
+      </aside>
+
+      {/* Right: the sign-in form */}
+      <div className="flex items-center justify-center px-4 py-8">
       <div className="anim-fade-up relative w-full max-w-md">
         <Link
           href="/"
@@ -143,7 +209,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 shadow-xl sm:p-8">
+        <div className="rounded-2xl border border-white/10 bg-white/5 p-6 shadow-2xl shadow-sky-900/20 sm:p-8">
           <h1 className="text-center text-2xl font-medium text-slate-100">
             Welcome back
           </h1>
@@ -280,6 +346,7 @@ export default function LoginPage() {
         <p className="mt-6 text-center text-xs text-slate-500">
           © 2026 HRMS. All rights reserved.
         </p>
+      </div>
       </div>
     </div>
   );

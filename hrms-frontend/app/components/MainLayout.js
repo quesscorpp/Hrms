@@ -13,6 +13,7 @@ export default function MainLayout({ children }) {
   const router = useRouter();
   const pathname = usePathname();
   const [allowed, setAllowed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(true); // width of the side menu: wide (open) or icons only
 
   // No token = not logged in -> go to login (protects every page inside MainLayout,
   // including Tintu's pages; replaces Tintu's old Vite ProtectedRoute)
@@ -23,6 +24,13 @@ export default function MainLayout({ children }) {
       else setAllowed(true);
     });
   }, [router]);
+
+  // the side menu tells us when it is collapsed / expanded
+  useEffect(() => {
+    const onState = (e) => setMenuOpen(Boolean(e.detail?.open));
+    window.addEventListener("hrms:sidebar-state", onState);
+    return () => window.removeEventListener("hrms:sidebar-state", onState);
+  }, []);
 
   if (!allowed) return null;
 
@@ -50,7 +58,7 @@ export default function MainLayout({ children }) {
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Sidebar />
 
-      <div className="relative min-w-0 md:ml-64">
+      <div className={`relative min-w-0 transition-[margin] duration-300 ${menuOpen ? "md:ml-64" : "md:ml-20"}`}>
         <Header />
         <main id="main-content" tabIndex={-1} className="page-fade min-w-0 p-4 pb-24 md:p-8">
           <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>

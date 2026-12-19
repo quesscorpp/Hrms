@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, UserPlus, Undo2 } from "lucide-react";
 import MainLayout from "../components/MainLayout";
 import Alert from "../components/common/Alert";
+import StatusBadge from "../components/common/StatusBadge";
 import { getAssets, createAsset, assignAsset, returnAsset, toList } from "@/services/workflowService";
 import { request } from "@/services/api";
 import { ENDPOINTS } from "@/services/endpoints";
@@ -145,7 +146,7 @@ export default function AssetsPage() {
                   <td className="px-4 py-3 text-slate-300">{a.category}</td>
                   <td className="px-4 py-3 text-slate-300">{a.serialNumber || "-"}</td>
                   <td className="px-4 py-3">
-                    <span className={`rounded-full px-3 py-1 text-xs ${assigned ? "bg-yellow-500/15 text-yellow-300" : "bg-green-500/15 text-green-300"}`}>{a.status}</span>
+                    <StatusBadge status={assigned ? "ASSIGNED" : "AVAILABLE"} label={assigned ? "Assigned" : String(a.status || "Available")} />
                   </td>
                   <td className="px-4 py-3 text-slate-300">{assigned ? a.assignedEmployeeName || empName(a.assignedEmployeeId) : "-"}</td>
                   <td className="whitespace-nowrap px-4 py-3">

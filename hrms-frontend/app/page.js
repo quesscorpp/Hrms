@@ -9,6 +9,21 @@ import {
   ShieldCheck,
   TrendingUp,
   Check,
+  Banknote,
+  Briefcase,
+  FolderCheck,
+  Receipt,
+  Laptop,
+  DoorOpen,
+  BarChart3,
+  Landmark,
+  UserCircle,
+  Lock,
+  Smartphone,
+  X,
+  ChevronDown,
+  Mail,
+  Phone,
 } from "lucide-react";
 import { poppins } from "./components/fonts";
 
@@ -16,70 +31,77 @@ export default function HomePage() {
   const navLinks = [
     { name: "Features", href: "#features" },
     { name: "How it works", href: "#how" },
+    { name: "Why HRMS", href: "#why" },
+    { name: "FAQ", href: "#faq" },
     { name: "Contact", href: "#contact" },
   ];
 
   const stats = [
-    { value: "120+", label: "Employees managed" },
-    { value: "98%", label: "Attendance accuracy" },
+    { value: "12", label: "HR modules in one place" },
+    { value: "5", label: "Role-based logins" },
+    { value: "3-step", label: "Approval workflow" },
     { value: "24/7", label: "Access anywhere" },
-    { value: "1 min", label: "To approve a leave" },
+  ];
+
+  const badges = [
+    { icon: Lock, text: "Role-based access" },
+    { icon: ShieldCheck, text: "Secure sign in" },
+    { icon: Landmark, text: "PF, ESI and tax ready" },
   ];
 
   const features = [
-    {
-      icon: Users,
-      title: "Employee Management",
-      text: "Keep every profile, department and joining detail in one organised place.",
-    },
-    {
-      icon: CalendarCheck,
-      title: "Attendance Tracking",
-      text: "See who is present, absent or on leave today without chasing spreadsheets.",
-    },
-    {
-      icon: Clock3,
-      title: "Leave Management",
-      text: "Employees apply, managers approve. No emails, no paperwork.",
-    },
-    {
-      icon: FileText,
-      title: "HR Reports",
-      text: "Clear summaries that help the team make quick, informed decisions.",
-    },
-    {
-      icon: ShieldCheck,
-      title: "Secure Login",
-      text: "Token-based sign in keeps employee data available only to the right people.",
-    },
-    {
-      icon: TrendingUp,
-      title: "Live Dashboard",
-      text: "A single screen with the numbers that matter for your workforce today.",
-    },
+    { icon: Users, title: "Employee Management", who: "HR", text: "Profiles, departments and joining details in one organised place." },
+    { icon: Banknote, title: "Payroll Management", who: "HR, Finance", text: "Process, review and approve payroll, then publish payslips." },
+    { icon: CalendarCheck, title: "Attendance Tracking", who: "Everyone", text: "Check-in with selfie, location check, shifts and regularization." },
+    { icon: Clock3, title: "Leave Management", who: "Employee, Manager", text: "Employees apply, managers approve. No emails, no paperwork." },
+    { icon: Briefcase, title: "Recruitment & Onboarding", who: "HR", text: "Track candidates and bring new joiners on board step by step." },
+    { icon: UserCircle, title: "Employee Self-Service", who: "Employee", text: "Payslips, requests, documents and profile, all in one login." },
+    { icon: FolderCheck, title: "Document Management", who: "HR, Employee", text: "Upload, scan and verify documents with a clear status." },
+    { icon: Receipt, title: "Expense Claims", who: "Employee, Finance", text: "Claim, manager approval, finance approval. Every step is recorded." },
+    { icon: Laptop, title: "Asset Management", who: "HR, Employee", text: "Know which laptop or device is with whom, and confirm handover." },
+    { icon: DoorOpen, title: "Offboarding", who: "HR, Employee", text: "Exit checklist and clearance so nothing is missed when someone leaves." },
+    { icon: BarChart3, title: "Reports & Analytics", who: "HR, Finance", text: "Clear summaries that help the team make quick, informed decisions." },
+    { icon: Landmark, title: "Statutory Compliance", who: "HR, Finance", text: "PF, ESI and professional tax settings kept in one place." },
   ];
 
   const steps = [
-    {
-      no: "1",
-      title: "Sign in",
-      text: "Log in with your work email and password.",
-    },
-    {
-      no: "2",
-      title: "Open your dashboard",
-      text: "Get today's headcount, attendance and activity at a glance.",
-    },
-    {
-      no: "3",
-      title: "Manage your team",
-      text: "Handle employees, attendance and leave from the sidebar.",
-    },
+    { no: "1", title: "Sign in", text: "Log in with your work email. You see only what your role allows." },
+    { no: "2", title: "Set up your team", text: "Add employees, shifts and leave policies." },
+    { no: "3", title: "Track daily work", text: "Attendance, leave and requests flow in automatically." },
+    { no: "4", title: "Process payroll", text: "Review the draft, approve it and lock the month." },
+    { no: "5", title: "Share and report", text: "Employees see payslips. HR gets reports." },
+  ];
+
+  const why = [
+    "One place for every HR task",
+    "Role-based access for 5 kinds of users",
+    "Every approval is recorded with who and when",
+    "Works on mobile and on desktop",
+    "Light and dark theme",
+    "Payroll with PF, ESI and tax settings",
+  ];
+
+  const compare = [
+    ["Employee records", "Many files, many versions", "One secure record"],
+    ["Leave approval", "Email and phone calls", "Apply and approve online"],
+    ["Attendance", "Manual registers", "Check-in with location"],
+    ["Payroll", "Formulas that break", "Draft, review, approve, lock"],
+    ["Who changed what", "Nobody knows", "Recorded with name and time"],
+    ["Access control", "Anyone with the file", "Role-based login"],
+  ];
+
+  const faqs = [
+    { q: "What is HRMS?", a: "A Human Resource Management System keeps employee records, attendance, leave, payroll and requests in one application, so the HR team does not work from separate spreadsheets." },
+    { q: "Who can use it?", a: "Super Admin, HR Admin, Finance Admin, Managers and Employees. Each person logs in and sees only the pages that belong to their role." },
+    { q: "How does leave approval work?", a: "The employee applies online. The manager sees it in Approvals and approves or rejects it. The balance updates automatically." },
+    { q: "How are expense claims approved?", a: "In three steps: the claim is made, the manager approves it, then Finance approves it. A person cannot approve their own claim." },
+    { q: "Can employees see their payslips?", a: "Yes. After payroll is approved, employees open My Payslips and see their earnings, deductions and net pay." },
+    { q: "Does it work on a phone?", a: "Yes. The pages adjust to mobile screens, and check-in works from the phone browser." },
   ];
 
   return (
     <main
-      className={`${poppins.className} min-h-screen bg-[#0b1020] text-slate-300`}
+      className={`${poppins.className} min-h-screen scroll-smooth bg-[#0b1020] text-slate-300`}
     >
       {/* ================= NAVBAR ================= */}
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0b1020]/90 backdrop-blur">
@@ -91,7 +113,7 @@ export default function HomePage() {
             <span className="text-lg font-semibold text-white">HRMS</span>
           </Link>
 
-          <nav className="hidden items-center gap-8 md:flex">
+          <nav aria-label="Page sections" className="hidden items-center gap-7 md:flex">
             {navLinks.map((link) => (
               <a
                 key={link.name}
@@ -105,7 +127,7 @@ export default function HomePage() {
 
           <Link
             href="/login"
-            className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-medium text-white transition hover:bg-sky-400"
+            className="rounded-full bg-sky-500 px-5 py-2 text-sm font-medium text-white transition hover:bg-sky-400"
           >
             Login
           </Link>
@@ -114,34 +136,34 @@ export default function HomePage() {
 
       {/* ================= HERO ================= */}
       <section className="relative overflow-hidden">
-        {/* soft background glows */}
         <div className="pointer-events-none absolute -top-32 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-sky-600/20 blur-3xl" />
         <div className="pointer-events-none absolute right-0 top-40 h-72 w-72 rounded-full bg-indigo-600/10 blur-3xl" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.06] [background-image:linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
 
-        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 md:py-24 lg:grid-cols-2">
-          {/* Left: text */}
-          <div>
-            <span className="inline-block rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+        <div className="relative mx-auto grid max-w-6xl items-center gap-10 px-5 py-12 md:py-16 lg:grid-cols-2 lg:gap-14">
+          <div className="fade-up">
+            <span className="inline-flex items-center gap-2 rounded-full border border-sky-500/30 bg-sky-500/10 px-3.5 py-1 text-xs font-medium text-sky-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
               Human Resource Management System
             </span>
 
-            <h1 className="mt-5 text-4xl font-semibold leading-tight text-white md:text-6xl">
+            <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
               Run your HR work{" "}
               <span className="bg-gradient-to-r from-sky-400 to-indigo-400 bg-clip-text text-transparent">
                 without the chaos
               </span>
             </h1>
 
-            <p className="mt-5 max-w-lg text-base leading-relaxed text-slate-400">
-              Employees, attendance and leave requests, all managed from one
-              clean dashboard. Less paperwork for the HR team, more time for
-              people.
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-slate-400">
+              Employees, attendance, leave, payroll and requests, all managed
+              from one clean dashboard. Less paperwork for the HR team, more
+              time for people.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-4">
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link
                 href="/login"
-                className="flex items-center gap-2 rounded-lg bg-sky-500 px-6 py-3 text-sm font-medium text-white shadow-lg shadow-sky-500/20 transition hover:bg-sky-400"
+                className="flex items-center gap-2 rounded-full bg-sky-500 px-6 py-2.5 text-sm font-medium text-white shadow-lg shadow-sky-500/25 transition hover:-translate-y-0.5 hover:bg-sky-400"
               >
                 Get Started
                 <ArrowRight size={17} />
@@ -149,38 +171,38 @@ export default function HomePage() {
 
               <a
                 href="#features"
-                className="rounded-lg border border-white/15 px-6 py-3 text-sm font-medium text-slate-200 transition hover:bg-white/5"
+                className="rounded-full border border-white/15 px-6 py-2.5 text-sm font-medium text-slate-200 transition hover:-translate-y-0.5 hover:bg-white/5"
               >
                 See features
               </a>
             </div>
 
-            <ul className="mt-8 space-y-2 text-sm text-slate-400">
-              {[
-                "Simple, clean dashboard",
-                "Works on mobile and desktop",
-                "Secure sign in",
-              ].map((point) => (
-                <li key={point} className="flex items-center gap-2">
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-green-500/15 text-green-400">
-                    <Check size={12} strokeWidth={3} />
-                  </span>
-                  {point}
-                </li>
-              ))}
+            <ul className="mt-6 flex flex-wrap gap-2.5">
+              {badges.map((b) => {
+                const Icon = b.icon;
+                return (
+                  <li
+                    key={b.text}
+                    className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs text-slate-300"
+                  >
+                    <Icon size={14} className="text-sky-400" />
+                    {b.text}
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
           {/* Right: dashboard preview card */}
-          <div className="relative">
-            <div className="rounded-2xl border border-white/10 bg-[#111833] p-5 shadow-2xl shadow-black/40">
+          <div className="relative fade-up lg:pl-4">
+            <div className="rounded-2xl border border-white/10 bg-[#111833] p-5 shadow-2xl shadow-sky-900/20 ring-1 ring-sky-500/10">
               {/* window dots */}
               <div className="mb-4 flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-red-400/80" />
                 <span className="h-2.5 w-2.5 rounded-full bg-yellow-400/80" />
                 <span className="h-2.5 w-2.5 rounded-full bg-green-400/80" />
                 <span className="ml-3 text-xs text-slate-500">
-                  HR Dashboard
+                  HR Dashboard · sample data
                 </span>
               </div>
 
@@ -266,24 +288,44 @@ export default function HomePage() {
 
       {/* ================= STATS STRIP ================= */}
       <section className="border-y border-white/10 bg-white/[0.03]">
-        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-5 py-10 md:grid-cols-4">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-5 py-8 md:grid-cols-4">
           {stats.map((item) => (
             <div key={item.label} className="text-center">
-              <p className="text-3xl font-semibold text-white">{item.value}</p>
+              <p className="bg-gradient-to-r from-sky-300 to-indigo-300 bg-clip-text text-2xl font-semibold text-transparent md:text-3xl">
+                {item.value}
+              </p>
               <p className="mt-1 text-sm text-slate-500">{item.label}</p>
             </div>
           ))}
         </div>
       </section>
 
+      {/* ================= WHAT IS HRMS ================= */}
+      <section className="mx-auto max-w-3xl px-5 pt-14 text-center md:pt-16">
+        <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+          What is HRMS?
+        </p>
+        <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
+          Everything about your people, in one system
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-slate-400">
+          A Human Resource Management System connects employee records,
+          attendance, leave and payroll. Approved attendance and leave flow
+          straight into payroll, so the HR team stops copying numbers between
+          spreadsheets.
+        </p>
+      </section>
+
       {/* ================= FEATURES ================= */}
-      <section id="features" className="mx-auto max-w-6xl px-5 py-20">
-        <div className="mx-auto mb-12 max-w-xl text-center">
-          <p className="text-sm font-medium text-sky-400">Features</p>
-          <h2 className="mt-2 text-3xl font-semibold text-white md:text-4xl">
+      <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 md:py-16">
+        <div className="mx-auto mb-10 max-w-xl text-center">
+          <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+            Features
+          </p>
+          <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
             Everything your HR team needs
           </h2>
-          <p className="mt-3 text-slate-400">
+          <p className="mt-2 text-sm text-slate-400">
             Simple tools for the daily work, all in one place.
           </p>
         </div>
@@ -294,16 +336,15 @@ export default function HomePage() {
             return (
               <div
                 key={item.title}
-                className="group rounded-2xl border border-white/10 bg-white/[0.04] p-6 transition hover:-translate-y-1 hover:border-sky-500/40 hover:bg-white/[0.07]"
+                className="group rounded-2xl border border-white/10 bg-white/[0.04] p-5 transition duration-300 hover:-translate-y-1 hover:border-sky-500/40 hover:bg-white/[0.07] hover:shadow-lg hover:shadow-sky-500/10"
               >
-                <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400 transition group-hover:bg-sky-500 group-hover:text-white">
-                  <Icon size={22} />
+                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400 transition group-hover:bg-sky-500 group-hover:text-white">
+                  <Icon size={20} />
                 </div>
-                <h3 className="text-lg font-semibold text-white">
-                  {item.title}
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                  {item.text}
+                <h3 className="text-base font-semibold text-white">{item.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-400">{item.text}</p>
+                <p className="mt-3 text-[11px] font-medium uppercase tracking-wide text-sky-400/80">
+                  Used by: {item.who}
                 </p>
               </div>
             );
@@ -312,41 +353,137 @@ export default function HomePage() {
       </section>
 
       {/* ================= HOW IT WORKS ================= */}
-      <section id="how" className="border-t border-white/10 bg-white/[0.03]">
-        <div className="mx-auto max-w-6xl px-5 py-20">
-          <div className="mx-auto mb-12 max-w-xl text-center">
-            <p className="text-sm font-medium text-sky-400">How it works</p>
-            <h2 className="mt-2 text-3xl font-semibold text-white md:text-4xl">
-              Up and running in three steps
+      <section id="how" className="scroll-mt-20 border-y border-white/10 bg-white/[0.03]">
+        <div className="mx-auto max-w-6xl px-5 py-14 md:py-16">
+          <div className="mx-auto mb-10 max-w-xl text-center">
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+              How it works
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
+              Up and running in five steps
             </h2>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-3">
+          <ol className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
             {steps.map((step) => (
-              <div
+              <li
                 key={step.no}
-                className="relative rounded-2xl border border-white/10 bg-[#0d1428] p-6"
+                className="relative rounded-2xl border border-white/10 bg-[#0d1428] p-5 transition duration-300 hover:-translate-y-1 hover:border-sky-500/40"
               >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-500 text-sm font-semibold text-white">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-500 text-sm font-semibold text-white">
                   {step.no}
                 </span>
-                <h3 className="mt-4 text-lg font-semibold text-white">
-                  {step.title}
-                </h3>
+                <h3 className="mt-4 text-base font-semibold text-white">{step.title}</h3>
                 <p className="mt-2 text-sm text-slate-400">{step.text}</p>
-              </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* ================= WHY HRMS + COMPARISON ================= */}
+      <section id="why" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 md:py-16">
+        <div className="grid gap-10 lg:grid-cols-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+              Why choose HRMS
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
+              Built for how HR teams really work
+            </h2>
+            <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+              {why.map((point) => (
+                <li
+                  key={point}
+                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-4 text-sm text-slate-300"
+                >
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green-500/15 text-green-400">
+                    <Check size={12} strokeWidth={3} />
+                  </span>
+                  {point}
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
+              HRMS vs spreadsheets
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
+              See the difference
+            </h2>
+            <div className="mt-6 overflow-hidden rounded-2xl border border-white/10">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-white/[0.06] text-xs uppercase tracking-wide text-slate-400">
+                  <tr>
+                    <th scope="col" className="px-4 py-3 font-medium">Task</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Spreadsheets</th>
+                    <th scope="col" className="px-4 py-3 font-medium text-sky-300">HRMS</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {compare.map(([task, old, now]) => (
+                    <tr key={task} className="transition hover:bg-white/[0.04]">
+                      <th scope="row" className="px-4 py-3 font-medium text-slate-200">{task}</th>
+                      <td className="px-4 py-3 text-slate-400">
+                        <span className="flex items-start gap-2">
+                          <X size={14} className="mt-0.5 shrink-0 text-red-400" />
+                          {old}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-slate-200">
+                        <span className="flex items-start gap-2">
+                          <Check size={14} className="mt-0.5 shrink-0 text-green-400" />
+                          {now}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= FAQ ================= */}
+      <section id="faq" className="scroll-mt-20 border-y border-white/10 bg-white/[0.03]">
+        <div className="mx-auto max-w-3xl px-5 py-14 md:py-16">
+          <div className="mb-8 text-center">
+            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">FAQ</p>
+            <h2 className="mt-2 text-2xl font-semibold text-white md:text-3xl">
+              Questions people ask
+            </h2>
+          </div>
+
+          <div className="space-y-3">
+            {faqs.map((f) => (
+              <details
+                key={f.q}
+                className="group rounded-xl border border-white/10 bg-[#0d1428] px-5 py-4 transition open:border-sky-500/40"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-medium text-white [&::-webkit-details-marker]:hidden">
+                  {f.q}
+                  <ChevronDown
+                    size={18}
+                    className="shrink-0 text-sky-400 transition group-open:rotate-180"
+                  />
+                </summary>
+                <p className="mt-3 text-sm leading-relaxed text-slate-400">{f.a}</p>
+              </details>
             ))}
           </div>
         </div>
       </section>
 
       {/* ================= CTA ================= */}
-      <section id="contact" className="mx-auto max-w-6xl px-5 py-20">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-600 to-indigo-700 px-6 py-14 text-center">
+      <section id="contact" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 md:py-16">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-600 to-indigo-700 px-6 py-10 text-center">
           <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-20 -left-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
 
-          <h2 className="relative text-3xl font-semibold text-white md:text-4xl">
+          <h2 className="relative text-2xl font-semibold text-white md:text-3xl">
             Ready to simplify your HR work?
           </h2>
           <p className="relative mx-auto mt-3 max-w-md text-sky-100">
@@ -355,7 +492,7 @@ export default function HomePage() {
 
           <Link
             href="/login"
-            className="relative mt-8 inline-flex items-center gap-2 rounded-lg bg-white px-7 py-3 text-sm font-semibold text-sky-700 transition hover:bg-sky-50"
+            className="relative mt-6 inline-flex items-center gap-2 rounded-full bg-white px-7 py-2.5 text-sm font-semibold text-sky-700 transition hover:-translate-y-0.5 hover:bg-sky-50"
           >
             Login to HRMS
             <ArrowRight size={17} />
@@ -365,15 +502,58 @@ export default function HomePage() {
 
       {/* ================= FOOTER ================= */}
       <footer className="border-t border-white/10">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-5 py-6 text-sm text-slate-500 sm:flex-row">
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-sky-500 text-white">
-              <Building2 size={15} />
+        <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-sky-500 text-white">
+                <Building2 size={16} />
+              </div>
+              <span className="text-base font-semibold text-white">HRMS</span>
             </div>
-            <span className="font-medium text-slate-300">HRMS</span>
+            <p className="mt-3 max-w-xs text-slate-500">
+              One place for employees, attendance, leave and payroll.
+            </p>
           </div>
 
-          <p>© 2026 HRMS. All rights reserved.</p>
+          <div>
+            <p className="font-semibold text-slate-200">Explore</p>
+            <ul className="mt-3 space-y-2 text-slate-500">
+              {navLinks.map((l) => (
+                <li key={l.name}>
+                  <a href={l.href} className="transition hover:text-white">
+                    {l.name}
+                  </a>
+                </li>
+              ))}
+              <li>
+                <Link href="/login" className="transition hover:text-white">
+                  Login
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <p className="font-semibold text-slate-200">Contact</p>
+            <ul className="mt-3 space-y-2 text-slate-500">
+              <li className="flex items-center gap-2">
+                <Mail size={14} className="text-sky-400" />
+                hr@yourcompany.com
+              </li>
+              <li className="flex items-center gap-2">
+                <Phone size={14} className="text-sky-400" />
+                +91 00000 00000
+              </li>
+              <li className="flex items-center gap-2">
+                <Smartphone size={14} className="text-sky-400" />
+                Works on mobile and desktop
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="border-t border-white/10 px-5 py-4 text-center text-xs text-slate-500">
+          © 2026 HRMS. All rights reserved.
         </div>
       </footer>
     </main>

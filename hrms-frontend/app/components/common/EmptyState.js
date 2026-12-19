@@ -10,8 +10,8 @@ export default function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center px-5 py-12 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-400">
-        <Icon size={23} />
+      <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-sky-500/10 text-sky-400 ring-8 ring-sky-500/5">
+        <Icon size={26} />
       </div>
       <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
       {description && <p className="mt-1 max-w-md text-xs text-slate-500">{description}</p>}

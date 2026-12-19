@@ -5,6 +5,8 @@ import Link from "next/link";
 import Alert from "../Alert.jsx";
 import ExportOptionsModal from "../../ExportOptionsModal";
 import StatusBadge from "../StatusBadge.jsx";
+import Avatar from "../../common/Avatar";
+import { Inbox } from "lucide-react";
 import { useSession } from "../../../../services/features/utils/useSession.js";
 import { getEmployeesPage, deleteEmployee, deactivateEmployee } from "../../../../services/features/employeeService.js";
 import { request } from "../../../../services/api.js";
@@ -282,7 +284,7 @@ export default function EmployeeDirectoryPage() {
         )}
       </div>
 
-      <Alert type="error" message={error} />
+      <Alert type="error" message={error} onRetry={loadEmployees} />
       <Alert type="success" message={notice} />
       {error && (
         <button
@@ -318,7 +320,7 @@ export default function EmployeeDirectoryPage() {
             {!loading && filtered.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-14 text-center">
-                  <p className="text-4xl">📭</p>
+                  <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/10 text-sky-400"><Inbox size={26} /></span>
                   <p className="mt-2 font-semibold text-slate-300">No Employees Found</p>
                   <p className="text-sm text-slate-400">
                     {hasFilter
@@ -338,8 +340,13 @@ export default function EmployeeDirectoryPage() {
                     {r.code}
                   </td>
                   <td className="px-4 py-3">
-                    <p className="font-medium text-slate-100">{r.name}</p>
-                    <p className="text-xs text-slate-400">{r.email}</p>
+                    <div className="flex items-center gap-3">
+                      <Avatar name={r.name} />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-100">{r.name}</p>
+                        <p className="truncate text-xs text-slate-400">{r.email}</p>
+                      </div>
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-slate-300">{r.department}</td>
                   <td className="px-4 py-3 text-slate-300">{r.designation}</td>

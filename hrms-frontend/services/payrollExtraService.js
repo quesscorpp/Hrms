@@ -80,15 +80,23 @@ export const processPayrollAsync = async (month, onProgress) => {
   if (!jobId) throw new Error("The server did not return a payroll job id.");
 
   let finished = false;
+  let failedPolls = 0;
+  let lastError = "";
   for (let i = 0; i < 300 && !finished; i += 1) {
     const job = await getPayrollJob(jobId);
+    if (job.errorMessage) lastError = job.errorMessage;
+    // FAILED = the worker may retry, but if it stays FAILED (or all attempts are used) stop the spinner and show the reason
+    failedPolls = job.status === "FAILED" ? failedPolls + 1 : 0;
+    if (job.status === "FAILED" && (job.attempt >= job.maxAttempts || failedPolls >= 5)) {
+      throw new Error(`Payroll failed: ${lastError || "the server could not process this month"}. Tell the backend team (job ${jobId}).`);
+    }
     if (onProgress) onProgress({ percent: job.percent, processed: job.processed, total: job.total, status: job.status });
     if (job.status === "COMPLETED") finished = true;
     else if (job.status === "DLQ") {
       throw new Error(job.errorMessage || `The payroll job failed ${job.maxAttempts} times. Ask the backend team to check the dead-letter queue.`);
     } else await sleep(2000);
   }
-  if (!finished) throw new Error("Payroll is still running. Open the Payroll page again in a few minutes to see the result.");
+  if (!finished) throw new Error(lastError ? `Payroll did not finish: ${lastError}` : "Payroll is still running. Open the Payroll page again in a few minutes to see the result.");
 
   const draft = await request(ENDPOINTS.payrollDraftMonth(month));
   const records = list(draft, "records", "content").map(normalizeRecord);

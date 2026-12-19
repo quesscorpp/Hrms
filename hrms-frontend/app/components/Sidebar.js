@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import {
   Menu,
   X,
+  ChevronsLeft,
+  ChevronsRight,
   LayoutDashboard,
   Users,
   CalendarCheck,
@@ -68,9 +70,31 @@ export default function Sidebar() {
       } catch {
         setRole("");
       }
-      setIsOpen(window.innerWidth >= 768);
+      let open = window.innerWidth >= 768;
+      try {
+        // desktop: remember if the person collapsed the menu
+        if (open && localStorage.getItem("hrms:sidebar") === "collapsed") open = false;
+      } catch {
+        /* storage blocked: keep the default */
+      }
+      setIsOpen(open);
     });
   }, []);
+
+  // tell the page layout how wide the menu is, so the content moves with it
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("hrms:sidebar-state", { detail: { open: isOpen } }));
+  }, [isOpen]);
+
+  const toggleMenu = () => {
+    const next = !isOpen;
+    setIsOpen(next);
+    try {
+      if (window.innerWidth >= 768) localStorage.setItem("hrms:sidebar", next ? "open" : "collapsed");
+    } catch {
+      /* storage blocked: ignore */
+    }
+  };
 
   // red number on "Documents" = how many documents wait for review.
   // The Documents page fires "documents-changed" after every action.
@@ -183,25 +207,33 @@ export default function Sidebar() {
           ${isOpen ? "w-64 translate-x-0" : "w-20 -translate-x-full md:translate-x-0"}
         `}
       >
-        {/* Logo + collapse button (desktop) */}
-        <div className="flex h-16 shrink-0 items-center border-b border-white/10 px-4">
-          <div className="flex items-center gap-3">
+        {/* Logo. When the menu is collapsed, a click on the logo opens it again */}
+        <div className={`flex h-16 shrink-0 items-center border-b border-white/10 ${isOpen ? "px-4" : "justify-center px-0"}`}>
+          <button
+            type="button"
+            onClick={() => !isOpen && toggleMenu()}
+            aria-label={isOpen ? "HRMS" : "Expand the menu"}
+            className={`flex items-center gap-3 ${isOpen ? "cursor-default" : "cursor-pointer"}`}
+          >
             <div className="rounded-full border-2 border-[#2a8fd0] p-0.5">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sky-300">
                 <Building2 size={16} />
               </div>
             </div>
             {isOpen && <h1 className="text-base font-semibold">HRMS</h1>}
-          </div>
-
-          <button
-            onClick={() => setIsOpen(!isOpen)}
-            aria-label={isOpen ? "Collapse the menu" : "Expand the menu"}
-            className="ml-auto hidden rounded-full p-2 text-slate-400 transition hover:bg-white/10 hover:text-white md:block"
-          >
-            {isOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
         </div>
+
+        {/* Collapse / expand handle on the edge of the menu (computer screens): always visible */}
+        <button
+          type="button"
+          onClick={toggleMenu}
+          aria-label={isOpen ? "Collapse the menu" : "Expand the menu"}
+          title={isOpen ? "Collapse the menu" : "Expand the menu"}
+          className="absolute -right-3.5 top-5 z-50 hidden h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-[#0f1a2e] text-slate-300 shadow-lg transition hover:scale-110 hover:bg-sky-500 hover:text-white md:flex"
+        >
+          {isOpen ? <ChevronsLeft size={15} /> : <ChevronsRight size={15} />}
+        </button>
 
         {/* Menu */}
         <div className="flex-1 overflow-y-auto px-3 pb-3 pt-6">
@@ -226,17 +258,23 @@ export default function Sidebar() {
                   onClick={closeOnMobile}
                   aria-current={isActive ? "page" : undefined}
                   title={!isOpen ? item.name : undefined}
-                  className={`relative flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition
+                  className={`group relative flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-all duration-200
                     ${
                       isActive
-                        ? "bg-sky-500/15 text-sky-400"
+                        ? "bg-sky-500/15 text-sky-400 shadow-[inset_3px_0_0_#38bdf8]"
                         : "text-slate-400 hover:bg-white/5 hover:text-white"
                     }
                     ${!isOpen ? "justify-center px-0" : ""}
                   `}
                 >
-                  <Icon size={18} className="shrink-0" />
+                  <Icon size={18} className="shrink-0 transition-transform duration-200 group-hover:scale-110" />
                   {isOpen && <span>{item.name}</span>}
+                  {/* name bubble when the menu is collapsed */}
+                  {!isOpen && (
+                    <span className="pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap rounded-md bg-[#0f1a2e] px-2.5 py-1 text-xs font-medium text-slate-100 shadow-lg ring-1 ring-white/10 group-hover:md:block">
+                      {item.name}
+                    </span>
+                  )}
 
                   {/* pending documents badge */}
                   {showBadge && isOpen && (
