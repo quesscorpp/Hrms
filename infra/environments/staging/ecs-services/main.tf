@@ -1,0 +1,120 @@
+# Read what the other environments created (their outputs, from their state files)
+data "terraform_remote_state" "ecr" {
+  backend = "s3"
+  config = {
+    bucket = "quesscorp-hrms-terraform-state-056816919054"
+    key    = "staging/ecr/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+data "terraform_remote_state" "secrets" {
+  backend = "s3"
+  config = {
+    bucket = "quesscorp-hrms-terraform-state-056816919054"
+    key    = "staging/secrets/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+data "terraform_remote_state" "ecs_base" {
+  backend = "s3"
+  config = {
+    bucket = "quesscorp-hrms-terraform-state-056816919054"
+    key    = "staging/ecs-base/terraform.tfstate"
+    region = "ap-south-1"
+  }
+}
+
+# ecs-base outputs the cluster name only, so look up its ARN
+data "aws_ecs_cluster" "this" {
+  cluster_name = data.terraform_remote_state.ecs_base.outputs.cluster_name
+}
+
+locals {
+  ecr_urls           = data.terraform_remote_state.ecr.outputs.repository_urls
+  secret_arns        = data.terraform_remote_state.secrets.outputs.secret_arns
+  execution_role_arn = data.terraform_remote_state.ecs_base.outputs.execution_role_arn
+  task_role_arn      = data.terraform_remote_state.ecs_base.outputs.task_role_arn
+
+  # Plain settings for the API (the app refuses to start on ECS without the first three)
+  api_environment = {
+    APP_STORAGE_TYPE     = "s3"
+    AWS_S3_BUCKET_NAME   = var.docs_bucket
+    AWS_REGION           = var.aws_region
+    SENTRY_ENVIRONMENT   = "staging"
+    JAVA_TOOL_OPTIONS    = "-XX:MaxRAMPercentage=70"
+    APP_BASE_URL         = var.api_url
+    APP_FRONTEND_URL     = var.web_url
+    CORS_ALLOWED_ORIGINS = var.web_url
+    SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
+  }
+
+  # Secret ARNs only, never values. Sentry is added when its secret exists.
+  app_secrets = {
+    DB_URL      = local.secret_arns["db-url"]
+    DB_USERNAME = local.secret_arns["db-username"]
+    DB_PASSWORD = local.secret_arns["db-password"]
+    JWT_SECRET  = local.secret_arns["jwt-secret"]
+    REDIS_URL   = local.secret_arns["redis-url"]
+  }
+}
+
+module "api" {
+  source = "../../../modules/ecs-service"
+
+  name               = "hrms-staging-api"
+  container_name     = "api"
+  cluster_arn        = data.aws_ecs_cluster.this.arn
+  image              = "${local.ecr_urls["hrms-api"]}:${var.image_tag}"
+  cpu                = var.api_cpu
+  memory             = var.api_memory
+  container_port     = 8080
+  execution_role_arn = local.execution_role_arn
+  task_role_arn      = local.task_role_arn
+  subnet_ids         = var.private_subnet_ids
+  security_group_ids = [var.ecs_security_group_id]
+  desired_count      = var.api_desired_count
+  environment        = local.api_environment
+  secrets            = local.app_secrets
+  log_group_name     = var.log_group_api
+}
+
+module "web" {
+  source = "../../../modules/ecs-service"
+
+  name               = "hrms-staging-web"
+  container_name     = "web"
+  cluster_arn        = data.aws_ecs_cluster.this.arn
+  image              = "${local.ecr_urls["hrms-web"]}:${var.image_tag}"
+  cpu                = var.web_cpu
+  memory             = var.web_memory
+  container_port     = 3000
+  execution_role_arn = local.execution_role_arn
+  task_role_arn      = local.task_role_arn
+  subnet_ids         = var.private_subnet_ids
+  security_group_ids = [var.ecs_security_group_id]
+  desired_count      = var.web_desired_count
+  log_group_name     = var.log_group_web
+}
+
+# Worker: ASSUMPTION - same settings as the API until Naresh says what it runs.
+# Keep desired_count 0 (the 23:30 job runs inside the API and would run twice).
+module "worker" {
+  source = "../../../modules/ecs-service"
+
+  name               = "hrms-staging-worker"
+  container_name     = "worker"
+  cluster_arn        = data.aws_ecs_cluster.this.arn
+  image              = "${local.ecr_urls["hrms-worker"]}:${var.image_tag}"
+  cpu                = var.worker_cpu
+  memory             = var.worker_memory
+  execution_role_arn = local.execution_role_arn
+  task_role_arn      = local.task_role_arn
+  subnet_ids         = var.private_subnet_ids
+  security_group_ids = [var.ecs_security_group_id]
+  desired_count      = var.worker_desired_count
+  environment        = local.api_environment
+  secrets            = local.app_secrets
+  log_group_name     = var.log_group_worker
+}
