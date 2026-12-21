@@ -11,6 +11,8 @@ import software.amazon.awssdk.services.ses.model.SendTemplatedEmailRequest;
 import software.amazon.awssdk.services.ses.model.SendTemplatedEmailResponse;
 import software.amazon.awssdk.services.ses.model.SesException;
 
+import java.util.Locale;
+
 @Service
 public class EmailService {
 
@@ -33,32 +35,37 @@ public class EmailService {
     }
 
     public String sendTemplatedEmail(String toAddress, String templateName, String templateDataJson) {
+        String normalizedTo = normalizeEmail(toAddress);
         if ("local".equalsIgnoreCase(storageType)) {
-            log.info("[LOCAL EMAIL MOCK] To: {} | Template: {} | Data: {}", toAddress, templateName, templateDataJson);
+            log.info("[LOCAL EMAIL MOCK] To: {} | Template: {} | Data: {}", normalizedTo, templateName, templateDataJson);
             return "local-mock-email-id";
         }
 
-        if (senderEmail == null || senderEmail.isBlank()
-                || "noreply@example.com".equalsIgnoreCase(senderEmail.trim())) {
+        String normalizedSender = normalizeEmail(senderEmail);
+        if (normalizedSender.isEmpty() || "noreply@example.com".equals(normalizedSender)) {
             throw new IllegalStateException("AWS SES sender email is not configured (set AWS_SES_SENDER_EMAIL)");
         }
 
         try (SesClient sesClient = createSesClient()) {
             SendTemplatedEmailRequest request = SendTemplatedEmailRequest.builder()
-                    .source(senderEmail.trim())
-                    .destination(d -> d.toAddresses(toAddress))
+                    .source(normalizedSender)
+                    .destination(d -> d.toAddresses(normalizedTo))
                     .template(templateName)
                     .templateData(templateDataJson)
                     .build();
 
             SendTemplatedEmailResponse response = sesClient.sendTemplatedEmail(request);
             log.info("Templated email '{}' sent via AWS SES to {} (messageId={})",
-                    templateName, toAddress, response.messageId());
+                    templateName, normalizedTo, response.messageId());
             return response.messageId();
         } catch (SesException e) {
             String awsMsg = e.awsErrorDetails() != null ? e.awsErrorDetails().errorMessage() : e.getMessage();
-            log.error("Failed to send templated email '{}' via SES to {}: {}", templateName, toAddress, awsMsg);
+            log.error("Failed to send templated email '{}' via SES to {}: {}", templateName, normalizedTo, awsMsg);
             throw new RuntimeException("Failed to send email via SES: " + awsMsg, e);
         }
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 }
