@@ -247,10 +247,12 @@ public class ForgotPasswordOtpService {
         String textBody = buildTextBody(recipientName, otp);
         String htmlBody = buildHtmlBody(recipientName, otp);
 
+        String normalizedSender = normalizeEmail(senderEmail);
+        String normalizedRecipient = normalizeEmail(recipientEmail);
         try (SesClient sesClient = createSesClient()) {
             SendEmailRequest request = SendEmailRequest.builder()
-                    .source(senderEmail.trim())
-                    .destination(Destination.builder().toAddresses(recipientEmail).build())
+                    .source(normalizedSender)
+                    .destination(Destination.builder().toAddresses(normalizedRecipient).build())
                     .message(Message.builder()
                             .subject(Content.builder().charset("UTF-8").data(subject).build())
                             .body(Body.builder()

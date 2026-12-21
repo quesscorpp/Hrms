@@ -320,7 +320,8 @@ public class AuthController {
         log.info("==========================================================");
 
         String templateData = "{\"resetLink\":\"" + resetLink + "\"}";
-        emailService.sendTemplatedEmail(canonicalEmail, "PasswordResetTemplate", templateData);
+        String sesRecipientEmail = canonicalEmail != null ? canonicalEmail.trim().toLowerCase(java.util.Locale.ROOT) : trimmedEmail.toLowerCase(java.util.Locale.ROOT);
+        emailService.sendTemplatedEmail(sesRecipientEmail, "PasswordResetTemplate", templateData);
 
         response.put("message", "Password reset link sent to " + canonicalEmail);
         return ResponseEntity.ok(response);

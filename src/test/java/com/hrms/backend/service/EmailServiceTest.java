@@ -63,7 +63,7 @@ class EmailServiceTest {
         verify(sesClient).sendTemplatedEmail(captor.capture());
         assertEquals("kovuru.hemanth.product@qmail.quesscorp.com", captor.getValue().source());
         assertEquals("PasswordResetTemplate", captor.getValue().template());
-        assertEquals("Naresh.veeranki.product@qmail.quesscorp.com",
+        assertEquals("naresh.veeranki.product@qmail.quesscorp.com",
                 captor.getValue().destination().toAddresses().get(0));
     }
 
