@@ -6,6 +6,7 @@ module "secrets" {
   # Fill these in later, after R-4 creates the execution role:
   execution_role_name = "hrms-staging-ecs-execution"
   kms_key_arn         = data.terraform_remote_state.kms.outputs.key_arns["secrets"]
+  extra_secret_names  = ["sentry-dsn", "initial-admin-password"]
 }
 
 output "secret_arns" { value = module.secrets.secret_arns }

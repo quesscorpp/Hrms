@@ -117,3 +117,9 @@ variable "worker_task_role_arn" {
   type        = string
   default     = ""
 }
+
+variable "initial_admin_email" {
+  description = "Email of the first SUPER_ADMIN, set in plan.tfvars (not in Git). Empty means the bootstrap does nothing."
+  type        = string
+  default     = ""
+}
