@@ -79,7 +79,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   }
 }
 
-# Deny requests that do not use HTTPS
+# Enforce HTTPS and allow CloudTrail to deliver logs
 resource "aws_s3_bucket_policy" "https_only" {
   for_each = aws_s3_bucket.this
 
@@ -88,25 +88,68 @@ resource "aws_s3_bucket_policy" "https_only" {
   policy = jsonencode({
     Version = "2012-10-17"
 
-    Statement = [
-      {
-        Sid       = "DenyInsecureTransport"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
+    Statement = concat(
+      [
+        {
+          Sid       = "DenyInsecureTransport"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
 
-        Resource = [
-          each.value.arn,
-          "${each.value.arn}/*"
-        ]
+          Resource = [
+            each.value.arn,
+            "${each.value.arn}/*"
+          ]
 
-        Condition = {
-          Bool = {
-            "aws:SecureTransport" = "false"
+          Condition = {
+            Bool = {
+              "aws:SecureTransport" = "false"
+            }
           }
         }
-      }
-    ]
+      ],
+
+      each.key == "logs" ? [
+        # CloudTrail bucket ACL check
+        {
+          Sid    = "AWSCloudTrailAclCheck"
+          Effect = "Allow"
+
+          Principal = {
+            Service = "cloudtrail.amazonaws.com"
+          }
+
+          Action   = "s3:GetBucketAcl"
+          Resource = each.value.arn
+
+          Condition = {
+            StringEquals = {
+              "aws:SourceArn" = "arn:aws:cloudtrail:ap-south-1:056816919054:trail/hrms-staging-cloudtrail"
+            }
+          }
+        },
+
+        # CloudTrail log delivery
+        {
+          Sid    = "AWSCloudTrailWrite"
+          Effect = "Allow"
+
+          Principal = {
+            Service = "cloudtrail.amazonaws.com"
+          }
+
+          Action   = "s3:PutObject"
+          Resource = "${each.value.arn}/cloudtrail/AWSLogs/056816919054/*"
+
+          Condition = {
+            StringEquals = {
+              "s3:x-amz-acl"  = "bucket-owner-full-control"
+              "aws:SourceArn" = "arn:aws:cloudtrail:ap-south-1:056816919054:trail/hrms-staging-cloudtrail"
+            }
+          }
+        }
+      ] : []
+    )
   })
 
   depends_on = [
