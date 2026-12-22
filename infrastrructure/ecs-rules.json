@@ -1,0 +1,81 @@
+﻿{
+    "SecurityGroupRules": [
+        {
+            "SecurityGroupRuleId": "sgr-0dc6e13ea5f32b2a6",
+            "GroupId": "sg-0cd4bd6dcbb537fd0",
+            "GroupOwnerId": "056816919054",
+            "IsEgress": false,
+            "IpProtocol": "tcp",
+            "FromPort": 3000,
+            "ToPort": 3000,
+            "ReferencedGroupInfo": {
+                "GroupId": "sg-09bfd9fa49b06645b",
+                "UserId": "056816919054"
+            },
+            "Description": "Allow frontend traffic only from ALB",
+            "Tags": [],
+            "SecurityGroupRuleArn": "arn:aws:ec2:ap-south-1:056816919054:security-group-rule/sgr-0dc6e13ea5f32b2a6"
+        },
+        {
+            "SecurityGroupRuleId": "sgr-0aef98cc083a36e29",
+            "GroupId": "sg-0cd4bd6dcbb537fd0",
+            "GroupOwnerId": "056816919054",
+            "IsEgress": false,
+            "IpProtocol": "tcp",
+            "FromPort": 8080,
+            "ToPort": 8080,
+            "ReferencedGroupInfo": {
+                "GroupId": "sg-09bfd9fa49b06645b",
+                "UserId": "056816919054"
+            },
+            "Description": "Allow backend traffic only from ALB",
+            "Tags": [],
+            "SecurityGroupRuleArn": "arn:aws:ec2:ap-south-1:056816919054:security-group-rule/sgr-0aef98cc083a36e29"
+        },
+        {
+            "SecurityGroupRuleId": "sgr-0cd56c3749e35e9b2",
+            "GroupId": "sg-0cd4bd6dcbb537fd0",
+            "GroupOwnerId": "056816919054",
+            "IsEgress": true,
+            "IpProtocol": "tcp",
+            "FromPort": 5432,
+            "ToPort": 5432,
+            "ReferencedGroupInfo": {
+                "GroupId": "sg-0595187e6b2af5cfe",
+                "UserId": "056816919054"
+            },
+            "Description": "Allow PostgreSQL traffic to RDS",
+            "Tags": [],
+            "SecurityGroupRuleArn": "arn:aws:ec2:ap-south-1:056816919054:security-group-rule/sgr-0cd56c3749e35e9b2"
+        },
+        {
+            "SecurityGroupRuleId": "sgr-0087c801a20a12cd1",
+            "GroupId": "sg-0cd4bd6dcbb537fd0",
+            "GroupOwnerId": "056816919054",
+            "IsEgress": true,
+            "IpProtocol": "tcp",
+            "FromPort": 6379,
+            "ToPort": 6379,
+            "ReferencedGroupInfo": {
+                "GroupId": "sg-08f71468b11de9ca4",
+                "UserId": "056816919054"
+            },
+            "Description": "Allow Redis traffic",
+            "Tags": [],
+            "SecurityGroupRuleArn": "arn:aws:ec2:ap-south-1:056816919054:security-group-rule/sgr-0087c801a20a12cd1"
+        },
+        {
+            "SecurityGroupRuleId": "sgr-0ecd5ee637345b166",
+            "GroupId": "sg-0cd4bd6dcbb537fd0",
+            "GroupOwnerId": "056816919054",
+            "IsEgress": true,
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "CidrIpv4": "0.0.0.0/0",
+            "Description": "Allow HTTPS outbound for ECR image pulls and AWS services",
+            "Tags": [],
+            "SecurityGroupRuleArn": "arn:aws:ec2:ap-south-1:056816919054:security-group-rule/sgr-0ecd5ee637345b166"
+        }
+    ]
+}

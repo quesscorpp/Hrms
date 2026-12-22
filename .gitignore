@@ -1,25 +1,26 @@
+# General
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
-### STS ###
+# STS / Eclipse
 .apt_generated
 .classpath
 .factorypath
 .project
-.settings
+.settings/
 .springBeans
 .sts4-cache
 
-### IntelliJ IDEA ###
-.idea
+# IntelliJ IDEA
+.idea/
 *.iws
 *.iml
 *.ipr
 
-### NetBeans ###
+# NetBeans
 /nbproject/private/
 /nbbuild/
 /dist/
@@ -29,29 +30,31 @@ build/
 !**/src/main/**/build/
 !**/src/test/**/build/
 
-### VS Code ###
+# VS Code
 .vscode/
-# Build files
-target/
 
-# IDE files
-.sts4-cache
-.settings/
-.classpath
-.project
-
-# Security
+# Security and secrets
 *.pem
 *.pem.txt
-
-uploads/
-src/main/resources/application-loadtest.properties
 .env
 .env.*
+uploads/
+src/main/resources/application-loadtest.properties
 src/main/resources/application-local.properties
 
-# Local SQLite DBs & scratch files
+# Local data and scratch files
 data/
 Test-NetConnection
 
-.env
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json

@@ -1,0 +1,79 @@
+{
+    "Version":  "2012-10-17",
+    "Statement":  [
+                      {
+                          "Sid":  "EnableIamPolicies",
+                          "Effect":  "Allow",
+                          "Principal":  {
+                                            "AWS":  "arn:aws:iam::056816919054:root"
+                                        },
+                          "Action":  "kms:*",
+                          "Resource":  "*"
+                      },
+                      {
+                          "Sid":  "AllowCloudWatchLogs",
+                          "Effect":  "Allow",
+                          "Principal":  {
+                                            "Service":  "logs.ap-south-1.amazonaws.com"
+                                        },
+                          "Action":  [
+                                         "kms:ReEncrypt*",
+                                         "kms:GenerateDataKey*",
+                                         "kms:Encrypt*",
+                                         "kms:Describe*",
+                                         "kms:Decrypt*"
+                                     ],
+                          "Resource":  "*",
+                          "Condition":  {
+                                            "ArnLike":  {
+                                                            "kms:EncryptionContext:aws:logs:arn":  "arn:aws:logs:ap-south-1:056816919054:log-group:*"
+                                                        }
+                                        }
+                      },
+                      {
+                          "Action":  "kms:GenerateDataKey*",
+                          "Condition":  {
+                                            "StringLike":  {
+                                                               "kms:EncryptionContext:aws:cloudtrail:arn":  "arn:aws:cloudtrail:*:056816919054:trail/*"
+                                                           },
+                                            "StringEquals":  {
+                                                                 "aws:SourceArn":  "arn:aws:cloudtrail:ap-south-1:056816919054:trail/hrms-staging-cloudtrail"
+                                                             }
+                                        },
+                          "Principal":  {
+                                            "Service":  "cloudtrail.amazonaws.com"
+                                        },
+                          "Resource":  "*",
+                          "Effect":  "Allow",
+                          "Sid":  "AllowHRMSCloudTrailToEncryptLogs"
+                      },
+                      {
+                          "Action":  "kms:DescribeKey",
+                          "Condition":  {
+                                            "StringEquals":  {
+                                                                 "aws:SourceArn":  "arn:aws:cloudtrail:ap-south-1:056816919054:trail/hrms-staging-cloudtrail"
+                                                             }
+                                        },
+                          "Principal":  {
+                                            "Service":  "cloudtrail.amazonaws.com"
+                                        },
+                          "Resource":  "*",
+                          "Effect":  "Allow",
+                          "Sid":  "AllowHRMSCloudTrailToDescribeKey"
+                      },
+                      {
+                          "Action":  "kms:Decrypt",
+                          "Condition":  {
+                                            "StringEquals":  {
+                                                                 "aws:SourceArn":  "arn:aws:cloudtrail:ap-south-1:056816919054:trail/hrms-staging-cloudtrail"
+                                                             }
+                                        },
+                          "Principal":  {
+                                            "Service":  "cloudtrail.amazonaws.com"
+                                        },
+                          "Resource":  "*",
+                          "Effect":  "Allow",
+                          "Sid":  "AllowHRMSCloudTrailToDecryptLogs"
+                      }
+                  ]
+}

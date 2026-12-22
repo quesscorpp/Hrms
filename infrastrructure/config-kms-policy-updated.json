@@ -1,0 +1,43 @@
+{
+    "Version":  "2012-10-17",
+    "Statement":  [
+                      {
+                          "Sid":  "EnableIamPolicies",
+                          "Effect":  "Allow",
+                          "Principal":  {
+                                            "AWS":  "arn:aws:iam::056816919054:root"
+                                        },
+                          "Action":  "kms:*",
+                          "Resource":  "*"
+                      },
+                      {
+                          "Effect":  "Allow",
+                          "Sid":  "AllowHRMSConfigRoleToUseKey",
+                          "Principal":  {
+                                            "AWS":  "arn:aws:iam::056816919054:role/hrms-staging-aws-config-role"
+                                        },
+                          "Resource":  "*",
+                          "Action":  [
+                                         "kms:Decrypt",
+                                         "kms:GenerateDataKey"
+                                     ]
+                      },
+                      {
+                          "Action":  [
+                                         "kms:Decrypt",
+                                         "kms:GenerateDataKey"
+                                     ],
+                          "Condition":  {
+                                            "StringEquals":  {
+                                                                 "AWS:SourceAccount":  "056816919054"
+                                                             }
+                                        },
+                          "Principal":  {
+                                            "Service":  "config.amazonaws.com"
+                                        },
+                          "Resource":  "*",
+                          "Effect":  "Allow",
+                          "Sid":  "AllowAWSConfigServiceToUseKey"
+                      }
+                  ]
+}

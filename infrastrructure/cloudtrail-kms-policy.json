@@ -1,0 +1,4 @@
+﻿{
+    "Policy": "{\n  \"Version\" : \"2012-10-17\",\n  \"Statement\" : [ {\n    \"Sid\" : \"EnableIamPolicies\",\n    \"Effect\" : \"Allow\",\n    \"Principal\" : {\n      \"AWS\" : \"arn:aws:iam::056816919054:root\"\n    },\n    \"Action\" : \"kms:*\",\n    \"Resource\" : \"*\"\n  }, {\n    \"Sid\" : \"AllowCloudWatchLogs\",\n    \"Effect\" : \"Allow\",\n    \"Principal\" : {\n      \"Service\" : \"logs.ap-south-1.amazonaws.com\"\n    },\n    \"Action\" : [ \"kms:ReEncrypt*\", \"kms:GenerateDataKey*\", \"kms:Encrypt*\", \"kms:Describe*\", \"kms:Decrypt*\" ],\n    \"Resource\" : \"*\",\n    \"Condition\" : {\n      \"ArnLike\" : {\n        \"kms:EncryptionContext:aws:logs:arn\" : \"arn:aws:logs:ap-south-1:056816919054:log-group:*\"\n      }\n    }\n  } ]\n}",
+    "PolicyName": "default"
+}
