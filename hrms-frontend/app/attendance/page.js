@@ -283,7 +283,7 @@ export default function AttendancePage() {
       />
 
       {/* S-40 Table / Calendar switch */}
-      <div className="mb-4 inline-flex rounded-full bg-slate-800/60 p-1 text-sm">
+      <div className="my-6 inline-flex rounded-full bg-slate-800/60 p-1 text-sm">
         {[["table", "Table"], ["calendar", "Calendar"]].map(([key, label]) => (
           <button
             key={key}

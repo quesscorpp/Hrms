@@ -76,7 +76,7 @@ export default function SignupPage() {
   };
 
   return (
-    <AuthLayout title="Create account" subtitle="Sign up to get started with HRMS">
+    <AuthLayout title="Sign up" subtitle="Sign up to get started with HRMS">
       <Alert type={alert.type} message={alert.message} />
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
