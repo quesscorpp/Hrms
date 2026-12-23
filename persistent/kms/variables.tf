@@ -9,3 +9,9 @@ variable "create_ecr_key" {
   type        = bool
   default     = false
 }
+
+variable "cloudtrail_name" {
+  description = "Name of the live CloudTrail trail. The logs key policy allows only this trail. Do not rename the trail without changing the key policy first."
+  type        = string
+  default     = "hrms-staging-cloudtrail"
+}

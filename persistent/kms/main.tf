@@ -73,6 +73,122 @@ data "aws_iam_policy_document" "key" {
       }
     }
   }
+
+  # Live statements copied as they are in AWS (added by hand on 18 Dec 2026), so code matches AWS.
+  dynamic "statement" {
+    for_each = each.key == "logs" ? [1] : []
+
+    content {
+      sid    = "AllowHRMSCloudTrailToEncryptLogs"
+      effect = "Allow"
+
+      principals {
+        type        = "Service"
+        identifiers = ["cloudtrail.amazonaws.com"]
+      }
+
+      actions   = ["kms:GenerateDataKey*"]
+      resources = ["*"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = ["arn:aws:cloudtrail:${var.aws_region}:${local.account_id}:trail/${var.cloudtrail_name}"]
+      }
+
+      condition {
+        test     = "StringLike"
+        variable = "kms:EncryptionContext:aws:cloudtrail:arn"
+        values   = ["arn:aws:cloudtrail:*:${local.account_id}:trail/*"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "logs" ? [1] : []
+
+    content {
+      sid    = "AllowHRMSCloudTrailToDescribeKey"
+      effect = "Allow"
+
+      principals {
+        type        = "Service"
+        identifiers = ["cloudtrail.amazonaws.com"]
+      }
+
+      actions   = ["kms:DescribeKey"]
+      resources = ["*"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = ["arn:aws:cloudtrail:${var.aws_region}:${local.account_id}:trail/${var.cloudtrail_name}"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "logs" ? [1] : []
+
+    content {
+      sid    = "AllowHRMSCloudTrailToDecryptLogs"
+      effect = "Allow"
+
+      principals {
+        type        = "Service"
+        identifiers = ["cloudtrail.amazonaws.com"]
+      }
+
+      actions   = ["kms:Decrypt"]
+      resources = ["*"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = ["arn:aws:cloudtrail:${var.aws_region}:${local.account_id}:trail/${var.cloudtrail_name}"]
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "s3" ? [1] : []
+
+    content {
+      sid    = "AllowHRMSConfigRoleToUseKey"
+      effect = "Allow"
+
+      principals {
+        type        = "AWS"
+        identifiers = ["arn:aws:iam::${local.account_id}:role/hrms-staging-aws-config-role"]
+      }
+
+      actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "s3" ? [1] : []
+
+    content {
+      sid    = "AllowAWSConfigServiceToUseKey"
+      effect = "Allow"
+
+      principals {
+        type        = "Service"
+        identifiers = ["config.amazonaws.com"]
+      }
+
+      actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+      resources = ["*"]
+
+      condition {
+        test     = "StringEquals"
+        variable = "AWS:SourceAccount"
+        values   = [local.account_id]
+      }
+    }
+  }
 }
 
 resource "aws_kms_key" "this" {
