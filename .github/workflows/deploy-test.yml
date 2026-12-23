@@ -72,11 +72,12 @@ jobs:
       - name: Register new task definition and update the service
         env:
           IMAGE: ${{ env.ECR_REGISTRY }}/${{ matrix.repo }}:${{ env.TAG }}
+          SENTRY_RELEASE: ${{ matrix.name == 'api' && github.sha || '' }}
         run: |
           set -euo pipefail
           for SVC in ${{ matrix.service }}; do
             aws ecs describe-task-definition --task-definition "$SVC" --query taskDefinition --output json > current.json
-            jq --arg img "$IMAGE" '.containerDefinitions[0].image = $img | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' current.json > new.json
+            jq --arg img "$IMAGE" --arg rel "$SENTRY_RELEASE" '.containerDefinitions[0].image = $img | (if $rel != "" then .containerDefinitions[0].environment = ((.containerDefinitions[0].environment // []) | map(select(.name != "SENTRY_RELEASE")) + [{name:"SENTRY_RELEASE",value:$rel}]) else . end) | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)' current.json > new.json
             NEW_ARN=$(aws ecs register-task-definition --cli-input-json file://new.json --query taskDefinition.taskDefinitionArn --output text)
             aws ecs update-service --cluster "$CLUSTER" --service "$SVC" --task-definition "$NEW_ARN" --query service.serviceName --output text
             echo "Deployed $IMAGE to $SVC as $NEW_ARN"
