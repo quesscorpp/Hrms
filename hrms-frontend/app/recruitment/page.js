@@ -344,11 +344,11 @@ export default function RecruitmentPage() {
                       onDragStart={(e) => handleDragStart(e, c.id)}
                       onDragEnd={handleDragEnd}
                       onClick={() => setSelectedId(c.id)}
-                      className={`cursor-grab rounded-xl border border-white/10 bg-[#111833] p-4 transition hover:border-sky-500/40 active:cursor-grabbing ${
+                      className={`flex h-[84px] cursor-grab items-center rounded-xl border border-white/10 bg-[#111833] px-4 transition hover:border-sky-500/40 active:cursor-grabbing ${
                         draggedId === c.id ? "opacity-40" : ""
                       }`}
                     >
-                      <div className="flex items-start gap-3">
+                      <div className="flex w-full items-center gap-3">
                         <div className="rounded-full border-2 border-[#2a8fd0] p-0.5">
                           <div className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-sky-300">
                             {c.name.charAt(0)}
@@ -367,19 +367,11 @@ export default function RecruitmentPage() {
                           className="shrink-0 text-slate-600"
                         />
                       </div>
-
-                      <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500">
-                        <span className="flex items-center gap-1">
-                          <Phone size={12} />
-                          {c.phone || "No phone"}
-                        </span>
-                        <span>{c.appliedOn}</span>
-                      </div>
                     </div>
                   ))}
 
                   {items.length === 0 && (
-                    <div className="rounded-xl border border-dashed border-white/10 px-3 py-8 text-center text-xs text-slate-600">
+                    <div className="flex h-[84px] items-center justify-center rounded-xl border border-dashed border-white/10 px-3 text-center text-xs text-slate-600">
                       Drop a candidate here
                     </div>
                   )}

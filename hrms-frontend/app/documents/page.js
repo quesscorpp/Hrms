@@ -22,6 +22,7 @@ import {
   Check,
   X,
   User,
+  Inbox,
 } from "lucide-react";
 import {
   getDocuments,
@@ -33,11 +34,13 @@ import ImageViewer from "../components/ImageViewer";
 import { loadDocumentBlob, openDocument, saveDocument } from "@/services/documentFile";
 import UploadDocumentModal from "../components/UploadDocumentModal";
 import { DocumentsSkeleton } from "../components/Skeleton";
+import Avatar from "../components/common/Avatar";
 
 // tells the sidebar to refresh its red "pending" number
 const notifyChange = () => window.dispatchEvent(new Event("documents-changed"));
 
 const ALLOWED_ROLES = ["SUPER_ADMIN", "HR_ADMIN"];
+const PAGE_SIZE = 10;
 
 const STATUS = {
   PENDING: {
@@ -320,6 +323,7 @@ export default function DocumentVerificationPage() {
   const [modal, setModal] = useState(null); // "reject" | "reupload" | null
   const [verifying, setVerifying] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [page, setPage] = useState(1);
 
   // Only SUPER_ADMIN and HR_ADMIN can open this page
   useEffect(() => {
@@ -344,11 +348,19 @@ export default function DocumentVerificationPage() {
     getDocuments()
       .then((data) => {
         setDocuments(data);
-        if (data.length > 0) setSelectedId(data[0].id);
       })
       .catch((err) => setError(err.message || "Could not load documents"))
       .finally(() => setLoading(false));
   }, [allowed]);
+
+  useEffect(() => {
+    if (!selectedId || modal) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, modal]);
 
   const showToast = (message) => {
     setToast(message);
@@ -375,6 +387,11 @@ export default function DocumentVerificationPage() {
       return matchStatus && matchSearch;
     });
   }, [documents, filter, search]);
+
+  // table paging (same as the Employee Directory)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   // the open document is always read from the list, so it stays in sync
   const selected = documents.find((d) => d.id === selectedId) || null;
@@ -429,7 +446,7 @@ export default function DocumentVerificationPage() {
             Document Verification
           </h1>
           <p className="mt-3 text-sm text-slate-400">
-            Review uploaded documents next to the person&apos;s details, then
+            Click a document to review it with the person&apos;s details, then
             verify, reject or request a re-upload.
           </p>
         </div>
@@ -492,266 +509,315 @@ export default function DocumentVerificationPage() {
           No documents uploaded yet.
         </div>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
-          {/* ================= LEFT: document list ================= */}
-          <div className="rounded-2xl border border-white/10 bg-white/5">
-            <div className="border-b border-white/10 p-4">
-              <div className="relative">
-                <Search
-                  size={16}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-                />
-                <input aria-label="Search name or document"
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name or document"
-                  className="w-full rounded-xl border border-white/10 bg-slate-900/60 py-2.5 pl-10 pr-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-500"
-                />
-              </div>
-
-              <div className="mt-3 flex flex-wrap gap-2">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.key}
-                    onClick={() => setFilter(f.key)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      filter === f.key
-                        ? "bg-sky-500/20 text-sky-300"
-                        : "bg-slate-700/40 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {f.label} ({counts[f.key] || 0})
-                  </button>
-                ))}
-              </div>
+        <>
+          {/* Search + status tabs */}
+          <div className="mb-4">
+            <div className="relative max-w-md">
+              <Search
+                size={16}
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+              />
+              <input aria-label="Search name or document"
+                type="text"
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Search name or document"
+                className="w-full rounded-lg border border-white/15 bg-transparent py-2.5 pl-10 pr-3 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:ring-2 focus:ring-sky-500"
+              />
             </div>
 
-            <ul className="max-h-[560px] overflow-y-auto">
-              {filtered.map((d) => (
-                <li key={d.id}>
-                  <button
-                    onClick={() => setSelectedId(d.id)}
-                    className={`w-full border-t border-white/10 px-4 py-3 text-left transition first:border-t-0 ${
-                      selectedId === d.id
-                        ? "bg-sky-500/10"
-                        : "hover:bg-white/5"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-slate-100">
-                          {d.docType}
-                        </p>
-                        <p className="truncate text-xs text-slate-400">
-                          {d.ownerName}
-                        </p>
-                      </div>
-                      <span className="shrink-0 rounded-md bg-white/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-slate-500">
-                        {d.ownerType}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between">
-                      <StatusBadge status={d.status} small />
-                      <span className="text-[11px] text-slate-500">
-                        {d.uploadedOn}
-                      </span>
-                    </div>
-                  </button>
-                </li>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => { setFilter(f.key); setPage(1); }}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    filter === f.key
+                      ? "bg-sky-500/20 text-sky-300"
+                      : "bg-slate-700/40 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {f.label} ({counts[f.key] || 0})
+                </button>
               ))}
-
-              {filtered.length === 0 && (
-                <li className="px-4 py-10 text-center text-xs text-slate-600">
-                  No documents match your filter.
-                </li>
-              )}
-            </ul>
+            </div>
           </div>
 
-          {/* ================= RIGHT: preview + details ================= */}
-          {selected ? (
-            <div className="grid gap-6 2xl:grid-cols-[1fr_340px]">
-              {/* Preview */}
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate font-semibold text-slate-100">
-                      {selected.docType}
-                    </h2>
-                    <p className="truncate text-xs text-slate-500">
-                      {selected.fileName}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <StatusBadge status={selected.status} />
-                    {selected.fileUrl && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openDocument(selected).catch((e) => window.alert(e.message))}
-                          className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
-                        >
-                          <ExternalLink size={13} />
-                          Open
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => saveDocument(selected).catch((e) => window.alert(e.message))}
-                          className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
-                        >
-                          <Download size={13} />
-                          Download
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <DocumentPreview doc={selected} />
-              </div>
-
-              {/* Details + actions */}
-              <div className="space-y-6">
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                  <div className="mb-4 flex items-center gap-3">
-                    <div className="rounded-full border-2 border-[#2a8fd0] p-0.5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800 text-sm font-semibold text-sky-300">
-                        {selected.ownerName.charAt(0)}
-                      </div>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-100">
-                        {selected.ownerName}
-                      </p>
-                      <p className="text-xs text-sky-400">
-                        {selected.ownerType === "CANDIDATE"
-                          ? "Candidate"
-                          : "Employee"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 text-sm">
-                    <p className="flex items-center gap-3 text-slate-300">
-                      <Mail size={16} className="shrink-0 text-slate-500" />
-                      <span className="truncate">
-                        {selected.email || "Not provided"}
+          {/* Documents table */}
+          <div className="overflow-x-auto rounded-lg border border-white/10">
+            <table className="min-w-full text-left text-sm">
+              <thead className="bg-[#0f1a2e] text-xs uppercase text-slate-400">
+                <tr>
+                  <th className="px-4 py-3">Document</th>
+                  <th className="px-4 py-3">Person</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Uploaded on</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10">
+                {filtered.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-14 text-center">
+                      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sky-500/10 text-sky-400">
+                        <Inbox size={26} />
                       </span>
-                    </p>
-                    <p className="flex items-center gap-3 text-slate-300">
-                      <Phone size={16} className="shrink-0 text-slate-500" />
-                      {selected.phone || "Not provided"}
-                    </p>
-                    <p className="flex items-center gap-3 text-slate-300">
-                      <Briefcase size={16} className="shrink-0 text-slate-500" />
-                      {selected.position || "No job title"}
-                    </p>
-                    <p className="flex items-center gap-3 text-slate-300">
-                      <Building2 size={16} className="shrink-0 text-slate-500" />
-                      {selected.department || "No department"}
-                    </p>
-                    <p className="flex items-center gap-3 text-slate-300">
-                      <Calendar size={16} className="shrink-0 text-slate-500" />
-                      Uploaded on {selected.uploadedOn || "N/A"}
-                    </p>
-                    {selected.reviewedBy && (
-                      <p className="flex items-center gap-3 text-slate-300">
-                        <User size={16} className="shrink-0 text-slate-500" />
-                        Reviewed by {selected.reviewedBy}
-                        {selected.reviewedOn && ` on ${selected.reviewedOn}`}
+                      <p className="mt-2 font-semibold text-slate-300">No documents found</p>
+                      <p className="text-sm text-slate-400">
+                        Try a different search word or another status tab.
                       </p>
-                    )}
-                  </div>
-                </div>
+                    </td>
+                  </tr>
+                )}
 
-                {/* Virus scan result (set by the backend) */}
-                {(selected.scanStatus || selected.scanRemarks) && (
-                  <div
-                    className={`rounded-2xl border p-4 text-sm ${
-                      selected.scanStatus === "INFECTED"
-                        ? "border-red-500/30 bg-red-500/10 text-red-300"
-                        : "border-white/10 bg-white/5 text-slate-300"
-                    }`}
+                {pageRows.map((d) => (
+                  <tr
+                    key={d.id}
+                    onClick={() => setSelectedId(d.id)}
+                    className="cursor-pointer hover:bg-white/5"
                   >
-                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
-                      Virus scan: {selected.scanStatus === "CLEAN" ? "Clean" : selected.scanStatus === "INFECTED" ? "Infected" : "Scanning"}
-                    </p>
-                    {selected.scanRemarks || (selected.scanStatus === "SCANNING" ? "Scan in progress. Verify is available once it is clean." : "")}
-                  </div>
-                )}
-
-                {/* Remarks (rejection reason / re-upload note) */}
-                {selected.remarks &&
-                  (selected.status === "REJECTED" ||
-                    selected.status === "REUPLOAD_REQUESTED") && (
-                    <div
-                      className={`rounded-2xl border p-4 text-sm ${
-                        selected.status === "REJECTED"
-                          ? "border-red-500/30 bg-red-500/10 text-red-300"
-                          : "border-orange-500/30 bg-orange-500/10 text-orange-300"
-                      }`}
-                    >
-                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
-                        {selected.status === "REJECTED"
-                          ? "Rejection reason"
-                          : "Re-upload note"}
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-100">{d.docType}</p>
+                      <p className="max-w-[220px] truncate text-xs text-slate-400">
+                        {d.fileName}
                       </p>
-                      {selected.remarks}
-                    </div>
-                  )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={d.ownerName} />
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-100">{d.ownerName}</p>
+                          <p className="truncate text-xs text-slate-400">{d.email || "No email"}</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] uppercase tracking-wide text-slate-400">
+                        {d.ownerType}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={d.status} small />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-slate-300">
+                      {d.uploadedOn || "N/A"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(d.id)}
+                          className="rounded-lg bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
+                        >
+                          Review
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-                {/* Verified message */}
-                {selected.status === "VERIFIED" && (
-                  <div className="flex items-center gap-3 rounded-2xl border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-300">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-500 text-white">
-                      <Check size={14} strokeWidth={3} />
-                    </span>
-                    This document has been verified.
-                  </div>
-                )}
-
-                {/* Action buttons */}
-                <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
-                  <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Actions
-                  </p>
-                  <div className="space-y-3">
-                    <button
-                      onClick={handleVerify}
-                      disabled={verifying || selected.status === "VERIFIED" || selected.status === "MALWARE_SCANNING" || selected.status === "QUARANTINED" || selected.scanStatus === "SCANNING" || selected.scanStatus === "INFECTED"}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-green-500 py-2.5 text-sm font-semibold text-white transition hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <CheckCircle2 size={17} />
-                      {verifying ? "Verifying..." : "Verify"}
-                    </button>
-
-                    <button
-                      onClick={() => setModal("reject")}
-                      disabled={verifying}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-red-500/15 py-2.5 text-sm font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
-                    >
-                      <XCircle size={17} />
-                      Reject
-                    </button>
-
-                    <button
-                      onClick={() => setModal("reupload")}
-                      disabled={verifying}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-500/15 py-2.5 text-sm font-semibold text-orange-300 transition hover:bg-orange-500/25 disabled:opacity-50"
-                    >
-                      <RefreshCw size={17} />
-                      Request Re-upload
-                    </button>
-                  </div>
-                </div>
+          {filtered.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
+              <p>
+                Showing {(safePage - 1) * PAGE_SIZE + 1}-{(safePage - 1) * PAGE_SIZE + pageRows.length} of {filtered.length} documents
+              </p>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Previous</button>
+                <span>Page {safePage} of {totalPages}</span>
+                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}
+                  className="rounded-lg bg-slate-800 px-3 py-1.5 hover:bg-white/10 disabled:opacity-40">Next</button>
               </div>
-            </div>
-          ) : (
-            <div className="flex min-h-[320px] items-center justify-center rounded-2xl border border-dashed border-white/10 text-sm text-slate-500">
-              Select a document to review it.
             </div>
           )}
+        </>
+      )}
+
+      {/* ================= Review panel (opens when a row is clicked) ================= */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-[70] flex justify-end bg-black/60 backdrop-blur-sm"
+          onClick={() => setSelectedId(null)}
+        >
+          <div role="dialog" aria-modal="true" aria-label="Review document"
+            className="h-full w-full max-w-2xl space-y-5 overflow-y-auto border-l border-white/10 bg-[#0b1020] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-semibold text-slate-100">
+                  {selected.docType}
+                </h2>
+                <p className="truncate text-xs text-slate-500">{selected.fileName}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <StatusBadge status={selected.status} />
+                {selected.fileUrl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openDocument(selected).catch((e) => window.alert(e.message))}
+                      className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
+                    >
+                      <ExternalLink size={13} />
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => saveDocument(selected).catch((e) => window.alert(e.message))}
+                      className="flex items-center gap-1.5 rounded-full bg-slate-700/40 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700/70"
+                    >
+                      <Download size={13} />
+                      Download
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="rounded-full p-2 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                  aria-label="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Preview */}
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
+              <DocumentPreview doc={selected} />
+            </div>
+
+            {/* Person details */}
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+              <div className="mb-4 flex items-center gap-3">
+                <Avatar name={selected.ownerName} size="lg" />
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-slate-100">
+                    {selected.ownerName}
+                  </p>
+                  <p className="text-xs text-sky-400">
+                    {selected.ownerType === "CANDIDATE" ? "Candidate" : "Employee"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                <p className="flex items-center gap-3 text-slate-300">
+                  <Mail size={16} className="shrink-0 text-slate-500" />
+                  <span className="truncate">{selected.email || "Not provided"}</span>
+                </p>
+                <p className="flex items-center gap-3 text-slate-300">
+                  <Phone size={16} className="shrink-0 text-slate-500" />
+                  {selected.phone || "Not provided"}
+                </p>
+                <p className="flex items-center gap-3 text-slate-300">
+                  <Briefcase size={16} className="shrink-0 text-slate-500" />
+                  {selected.position || "No job title"}
+                </p>
+                <p className="flex items-center gap-3 text-slate-300">
+                  <Building2 size={16} className="shrink-0 text-slate-500" />
+                  {selected.department || "No department"}
+                </p>
+                <p className="flex items-center gap-3 text-slate-300">
+                  <Calendar size={16} className="shrink-0 text-slate-500" />
+                  Uploaded on {selected.uploadedOn || "N/A"}
+                </p>
+                {selected.reviewedBy && (
+                  <p className="flex items-center gap-3 text-slate-300">
+                    <User size={16} className="shrink-0 text-slate-500" />
+                    Reviewed by {selected.reviewedBy}
+                    {selected.reviewedOn && ` on ${selected.reviewedOn}`}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Virus scan result (set by the backend) */}
+            {(selected.scanStatus || selected.scanRemarks) && (
+              <div
+                className={`rounded-2xl border p-4 text-sm ${
+                  selected.scanStatus === "INFECTED"
+                    ? "border-red-500/30 bg-red-500/10 text-red-300"
+                    : "border-white/10 bg-white/5 text-slate-300"
+                }`}
+              >
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
+                  Virus scan: {selected.scanStatus === "CLEAN" ? "Clean" : selected.scanStatus === "INFECTED" ? "Infected" : "Scanning"}
+                </p>
+                {selected.scanRemarks || (selected.scanStatus === "SCANNING" ? "Scan in progress. Verify is available once it is clean." : "")}
+              </div>
+            )}
+
+            {/* Remarks (rejection reason / re-upload note) */}
+            {selected.remarks &&
+              (selected.status === "REJECTED" ||
+                selected.status === "REUPLOAD_REQUESTED") && (
+                <div
+                  className={`rounded-2xl border p-4 text-sm ${
+                    selected.status === "REJECTED"
+                      ? "border-red-500/30 bg-red-500/10 text-red-300"
+                      : "border-orange-500/30 bg-orange-500/10 text-orange-300"
+                  }`}
+                >
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide">
+                    {selected.status === "REJECTED" ? "Rejection reason" : "Re-upload note"}
+                  </p>
+                  {selected.remarks}
+                </div>
+              )}
+
+            {/* Verified message */}
+            {selected.status === "VERIFIED" && (
+              <div className="flex items-center gap-3 rounded-2xl border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-300">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-500 text-white">
+                  <Check size={14} strokeWidth={3} />
+                </span>
+                This document has been verified.
+              </div>
+            )}
+
+            {/* Action buttons */}
+            <div className="rounded-2xl border border-white/10 bg-white/5 p-5">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wide text-slate-500">
+                Actions
+              </p>
+              <div className="space-y-3">
+                <button
+                  onClick={handleVerify}
+                  disabled={verifying || selected.status === "VERIFIED" || selected.status === "MALWARE_SCANNING" || selected.status === "QUARANTINED" || selected.scanStatus === "SCANNING" || selected.scanStatus === "INFECTED"}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-green-500 py-2.5 text-sm font-semibold text-white transition hover:bg-green-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <CheckCircle2 size={17} />
+                  {verifying ? "Verifying..." : "Verify"}
+                </button>
+
+                <button
+                  onClick={() => setModal("reject")}
+                  disabled={verifying}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-red-500/15 py-2.5 text-sm font-semibold text-red-300 transition hover:bg-red-500/25 disabled:opacity-50"
+                >
+                  <XCircle size={17} />
+                  Reject
+                </button>
+
+                <button
+                  onClick={() => setModal("reupload")}
+                  disabled={verifying}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-orange-500/15 py-2.5 text-sm font-semibold text-orange-300 transition hover:bg-orange-500/25 disabled:opacity-50"
+                >
+                  <RefreshCw size={17} />
+                  Request Re-upload
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -796,7 +862,6 @@ export default function DocumentVerificationPage() {
             try {
               const fresh = await getDocuments();
               setDocuments(fresh);
-              if (fresh.length > 0) setSelectedId(fresh[0].id);
             } catch (err) {
               setError(err.message || "Could not reload documents");
             }

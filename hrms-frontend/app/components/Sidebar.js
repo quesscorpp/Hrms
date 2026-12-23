@@ -164,9 +164,16 @@ export default function Sidebar() {
 
   // Highlight only ONE menu item: the longest matching path.
   // (Without this, /payroll/draft would light up both "Payroll" and "Payroll Draft".)
-  const activeHref = visibleItems
-    .filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+    // The onboarding checklist opens at /employees/<id>/documents,
+  // so it must light up "Onboarding", not "Employees".
+  const isOnboardingChecklist = /^\/employees\/[^/]+\/documents\/?$/.test(pathname);
+
+  const activeHref =
+    isOnboardingChecklist && visibleItems.some((i) => i.href === "/onboarding")
+      ? "/onboarding"
+      : visibleItems
+          .filter((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
+          .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   const handleLogout = async () => {
     try {
