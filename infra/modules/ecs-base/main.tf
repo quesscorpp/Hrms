@@ -96,3 +96,10 @@ resource "aws_ecs_cluster_capacity_providers" "this" {
     weight            = 1
   }
 }
+
+# Container Insights log group. AWS creates it by itself; Terraform now manages its retention (A4: 30 days).
+resource "aws_cloudwatch_log_group" "container_insights" {
+  name              = "/aws/ecs/containerinsights/${aws_ecs_cluster.this.name}/performance"
+  retention_in_days = 30
+  tags              = var.tags
+}
