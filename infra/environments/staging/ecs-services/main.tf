@@ -46,6 +46,11 @@ data "aws_secretsmanager_secret" "sentry_dsn" {
   name = "hrms/staging/sentry-dsn"
 }
 
+# Initial admin password secret, created by Hemant. Reads metadata only (never the value).
+data "aws_secretsmanager_secret" "initial_admin_password" {
+  name = "hrms/staging/initial-admin-password"
+}
+
 locals {
   ecr_urls           = data.terraform_remote_state.ecr.outputs.repository_urls
   secret_arns        = data.terraform_remote_state.secrets.outputs.secret_arns
@@ -100,8 +105,8 @@ module "api" {
   security_group_ids = [var.ecs_security_group_id]
   desired_count      = var.api_desired_count
   target_group_arn   = data.terraform_remote_state.alb.outputs.api_target_group_arn
-  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "false" })
-  secrets            = local.app_secrets
+  environment        = merge(local.api_environment, { QUEUE_WORKER_ENABLED = "false", INITIAL_ADMIN_EMAIL = var.initial_admin_email })
+  secrets            = merge(local.app_secrets, { INITIAL_ADMIN_PASSWORD = data.aws_secretsmanager_secret.initial_admin_password.arn })
   log_group_name     = var.log_group_api
 
   cpu_architecture           = "ARM64"
