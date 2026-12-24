@@ -1,3 +1,4 @@
+
 import Link from "next/link";
 import {
   Building2,
@@ -25,6 +26,13 @@ import {
   Phone,
 } from "lucide-react";
 import { poppins } from "./components/fonts";
+import {
+  Person,
+  PhoneCheckIn,
+  PayslipCard,
+  ApprovalFlow,
+  MiniBoard,
+} from "./components/landing/Visuals";
 
 export default function HomePage() {
   const navLinks = [
@@ -63,6 +71,57 @@ export default function HomePage() {
     { icon: Landmark, title: "Statutory Compliance", who: "HR, Finance", text: "PF, ESI and professional tax settings kept in one place." },
   ];
 
+  const showcase = [
+    {
+            title: "Check in with a selfie and location",
+      text: "Employees check in with a selfie, and the location check confirms they are at the office. Shifts, late marks and corrections are handled in the same place.",
+      points: [
+        "Location check against the office area",
+        "Shifts and late marks tracked for you",
+        "Regularization requests approved by the manager",
+      ],
+      visual: <PhoneCheckIn />,
+    },
+    {
+      title: "Payroll you can review before it goes out",
+      text: "HR processes the month as a draft, checks every line, then approves and locks it. Employees open their payslip and see earnings, deductions and net pay.",
+      points: [
+        "Draft, review, approve and lock",
+        "PF, ESI and tax settings in one place",
+        "A payslip for every employee, every month",
+      ],
+      visual: <PayslipCard />,
+    },
+    {
+      title: "Leave without the email chains",
+      text: "The employee applies online, the manager approves or rejects it, and the balance updates by itself. Every step is recorded with who and when.",
+      points: [
+        "Balance checked before approval",
+        "Team calendar shows who is away",
+        "One holiday calendar for the company",
+      ],
+      visual: <ApprovalFlow />,
+    },
+    {
+      title: "Hire and onboard on one board",
+      text: "Drag candidates from Applied to Offer, then turn the selected candidate into an employee record with one click.",
+      points: [
+        "Drag candidates between stages",
+        "Resume and contact details on each card",
+        "Convert to employee at the Offer stage",
+      ],
+      visual: <MiniBoard />,
+    },
+  ];
+
+  const roles = [
+    { id: "b", name: "Super Admin", text: "Sets up the organization, adds users and controls feature switches." },
+    { id: "d", name: "HR Admin", text: "Manages employees, onboarding, documents, recruitment and attendance." },
+    { id: "c", name: "Finance Admin", text: "Runs payroll, salary structure, expense claims and reports." },
+    { id: "a", name: "Manager", text: "Approves team leave, overtime and regularization, and sees the team calendar." },
+    { id: "e", name: "Employee", text: "Checks in, applies for leave, claims expenses and opens payslips." },
+  ];
+
   const steps = [
     { no: "1", title: "Sign in", text: "Log in with your work email. You see only what your role allows." },
     { no: "2", title: "Set up your team", text: "Add employees, shifts and leave policies." },
@@ -95,7 +154,7 @@ export default function HomePage() {
     { q: "How does leave approval work?", a: "The employee applies online. The manager sees it in Approvals and approves or rejects it. The balance updates automatically." },
     { q: "How are expense claims approved?", a: "In three steps: the claim is made, the manager approves it, then Finance approves it. A person cannot approve their own claim." },
     { q: "Can employees see their payslips?", a: "Yes. After payroll is approved, employees open My Payslips and see their earnings, deductions and net pay." },
-    { q: "Does it work on a phone?", a: "Yes. The pages adjust to mobile screens, and check-in works from the phone browser." },
+    { q: "Does it work on a phone?",  a: "Yes. The pages adjust to mobile screens. Check-in asks for camera and location permission, and location needs a secure (HTTPS) address." },
   ];
 
   return (
@@ -190,6 +249,15 @@ export default function HomePage() {
                 );
               })}
             </ul>
+
+            <div className="mt-7 flex items-center gap-3">
+              <div className="flex -space-x-2">
+                {["a", "b", "c", "d", "e"].map((id) => (
+                  <Person key={id} id={id} size={36} className="ring-2 ring-[#0b1020]" />
+                ))}
+              </div>
+              <p className="text-sm text-slate-400">Five roles. One login each.</p>
+            </div>
           </div>
 
           {/* Right: dashboard preview card */}
@@ -340,6 +408,48 @@ export default function HomePage() {
         </p>
       </section>
 
+      {/* ================= PRODUCT SHOWCASE ================= */}
+      <section
+        id="product"
+        className="mx-auto max-w-6xl scroll-mt-20 space-y-16 px-5 pt-14 md:space-y-24 md:pt-20"
+      >
+        {showcase.map((item, i) => (
+          <div
+            key={item.title}
+            className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16"
+          >
+            <div className={i % 2 === 1 ? "lg:order-2" : ""}>
+              <h2 className="text-2xl font-semibold leading-snug text-white md:text-3xl">
+                {item.title}
+              </h2>
+              <p className="mt-3 max-w-md text-[15px] leading-relaxed text-slate-400">
+                {item.text}
+              </p>
+              <ul className="mt-5 space-y-2.5">
+                {item.points.map((point) => (
+                  <li key={point} className="flex items-start gap-3 text-sm text-slate-300">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-green-500/15 text-green-400">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                    {point}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="relative">
+              <div className="pointer-events-none absolute inset-0 m-auto h-3/4 w-3/4 rounded-full bg-sky-600/15 blur-3xl" />
+              <div className="relative" aria-hidden="true">
+                {item.visual}
+              </div>
+              <p className="relative mt-3 text-center text-[11px] text-slate-600">
+                Sample data for illustration
+              </p>
+            </div>
+          </div>
+        ))}
+      </section>
+
       {/* ================= FEATURES ================= */}
       <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-5 py-14 md:py-16">
         <div className="mx-auto mb-10 max-w-xl text-center">
@@ -374,6 +484,31 @@ export default function HomePage() {
             );
           })}
         </div>
+      </section>
+
+      {/* ================= ROLES ================= */}
+      <section id="roles" className="mx-auto max-w-6xl scroll-mt-20 px-5 pb-14 md:pb-16">
+        <div className="mx-auto mb-10 max-w-xl text-center">
+          <h2 className="text-2xl font-semibold text-white md:text-3xl">
+            Everyone gets the pages they need
+          </h2>
+          <p className="mt-2 text-sm text-slate-400">
+            Each person logs in and sees only what belongs to their role.
+          </p>
+        </div>
+
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {roles.map((r) => (
+            <li
+              key={r.name}
+              className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 text-center transition duration-300 hover:border-sky-500/40 hover:bg-white/[0.07]"
+            >
+              <Person id={r.id} size={64} className="mx-auto ring-2 ring-sky-500/30" />
+              <h3 className="mt-4 text-base font-semibold text-white">{r.name}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-400">{r.text}</p>
+            </li>
+          ))}
+        </ul>
       </section>
 
       {/* ================= HOW IT WORKS ================= */}
