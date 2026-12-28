@@ -10,6 +10,7 @@ import com.hrms.backend.service.PayrollBatchService;
 import com.hrms.backend.service.SalaryCalculationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -112,6 +113,31 @@ public class PayrollWorkflowController {
         String fallback = request != null ? request.get("performedBy") : null;
         return ResponseEntity.ok(
                 payrollBatchService.transitionStatus(batchId, BatchStatus.LOCKED, resolveActor(authentication, fallback)));
+    }
+
+    @PutMapping("/batches/{batchId}/unlock")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<?> unlockBatch(@PathVariable Long batchId,
+                                         @RequestBody(required = false) Map<String, String> request,
+                                         Authentication authentication) {
+        boolean isSuperAdmin = authentication != null && authentication.getAuthorities() != null
+                && authentication.getAuthorities().stream()
+                        .anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
+        if (!isSuperAdmin) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Only SUPER_ADMIN can unlock a locked payroll batch"));
+        }
+
+        String reason = request != null ? request.get("reason") : null;
+        if (reason == null || reason.isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", "reason is required to unlock a payroll batch"));
+        }
+
+        String fallback = request != null ? request.get("performedBy") : null;
+        PayrollBatch unlocked = payrollBatchService.unlockBatch(
+                batchId, reason, resolveActor(authentication, fallback));
+        return ResponseEntity.ok(unlocked);
     }
 
     // ==================== Task N-20: Single Employee Calculation API ====================

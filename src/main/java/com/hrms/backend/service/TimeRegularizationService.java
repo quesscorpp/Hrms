@@ -10,6 +10,7 @@ import com.hrms.backend.repository.AttendanceRepository;
 import com.hrms.backend.repository.AuditLogRepository;
 import com.hrms.backend.repository.EmployeeRepository;
 import com.hrms.backend.repository.TimeRegularizationRequestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -20,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -33,17 +35,29 @@ public class TimeRegularizationService {
     private final AttendanceRepository attendanceRepository;
     private final AttendanceCalculationService calculationService;
     private final AuditLogRepository auditLogRepository;
+    private final PayrollBatchService payrollBatchService;
 
     public TimeRegularizationService(TimeRegularizationRequestRepository regRepository,
                                      EmployeeRepository employeeRepository,
                                      AttendanceRepository attendanceRepository,
                                      AttendanceCalculationService calculationService,
                                      AuditLogRepository auditLogRepository) {
+        this(regRepository, employeeRepository, attendanceRepository, calculationService, auditLogRepository, null);
+    }
+
+    @Autowired
+    public TimeRegularizationService(TimeRegularizationRequestRepository regRepository,
+                                     EmployeeRepository employeeRepository,
+                                     AttendanceRepository attendanceRepository,
+                                     AttendanceCalculationService calculationService,
+                                     AuditLogRepository auditLogRepository,
+                                     PayrollBatchService payrollBatchService) {
         this.regRepository = regRepository;
         this.employeeRepository = employeeRepository;
         this.attendanceRepository = attendanceRepository;
         this.calculationService = calculationService;
         this.auditLogRepository = auditLogRepository;
+        this.payrollBatchService = payrollBatchService;
     }
 
     @Transactional
@@ -64,6 +78,8 @@ public class TimeRegularizationService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Cannot request missed-punch regularization for a future date");
         }
+        assertAttendanceMonthNotLocked(payload.getAttendanceDate());
+
         if (payload.getReason() == null || payload.getReason().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Reason is mandatory for missed-punch regularization");
         }
@@ -149,6 +165,7 @@ public class TimeRegularizationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Manager approval requires status PENDING_MANAGER (current: " + req.getStatus() + ")");
         }
+        assertAttendanceMonthNotLocked(req.getAttendanceDate());
 
         String actor = resolveActor(auth);
         req.setStatus("MANAGER_APPROVED");
@@ -176,6 +193,7 @@ public class TimeRegularizationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Cannot reject regularization request in status " + req.getStatus());
         }
+        assertAttendanceMonthNotLocked(req.getAttendanceDate());
 
         String prev = req.getStatus();
         String actor = resolveActor(auth);
@@ -205,6 +223,7 @@ public class TimeRegularizationService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "HR regularization requires status MANAGER_APPROVED (current: " + req.getStatus() + ")");
         }
+        assertAttendanceMonthNotLocked(req.getAttendanceDate());
 
         Employee employee = employeeRepository.findById(req.getEmployeeId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found: " + req.getEmployeeId()));
@@ -363,6 +382,20 @@ public class TimeRegularizationService {
         TimeRegularizationRequest req = regRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Regularization request not found: " + id));
         return enrichEmployeeName(req);
+    }
+
+    private void assertAttendanceMonthNotLocked(LocalDate attendanceDate) {
+        if (payrollBatchService == null || attendanceDate == null) {
+            return;
+        }
+        String payrollMonth = YearMonth.from(attendanceDate).toString();
+        if (payrollBatchService.isMonthLocked(payrollMonth)) {
+            throw new StrictWorkTimeException(
+                    HttpStatus.FORBIDDEN,
+                    "PAYROLL_MONTH_LOCKED",
+                    "Payroll batch for " + payrollMonth
+                            + " is LOCKED. Modifications to salary or attendance for this month are prohibited.");
+        }
     }
 
     private String inferMissedType(TimeRegularizationRequest payload) {

@@ -113,4 +113,34 @@ class PayrollWorkflowControllerTest {
                 10L, Map.of("basic", 20000.0, "hra", 10000.0, "allowances", 5000.0));
         assertEquals("MANUAL_OVERRIDE", ((Map<?, ?>) overrideRes.getBody()).get("calculationSource"));
     }
+
+    @Test
+    void unlockBatchRequiresSuperAdminAndReason() {
+        Authentication hrAuth = new UsernamePasswordAuthenticationToken(
+                "hr@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_HR_ADMIN")));
+        Authentication finAuth = new UsernamePasswordAuthenticationToken(
+                "fin@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_FINANCE_ADMIN")));
+        Authentication superAdminAuth = new UsernamePasswordAuthenticationToken(
+                "super@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN")));
+
+        assertEquals(HttpStatus.FORBIDDEN,
+                controller.unlockBatch(1L, Map.of("reason", "Staging fix"), null).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                controller.unlockBatch(1L, Map.of("reason", "Staging fix"), hrAuth).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN,
+                controller.unlockBatch(1L, Map.of("reason", "Staging fix"), finAuth).getStatusCode());
+
+        assertEquals(HttpStatus.BAD_REQUEST,
+                controller.unlockBatch(1L, Map.of(), superAdminAuth).getStatusCode());
+        assertEquals(HttpStatus.BAD_REQUEST,
+                controller.unlockBatch(1L, Map.of("reason", "   "), superAdminAuth).getStatusCode());
+
+        when(payrollBatchService.unlockBatch(1L, "Revert premature Dec 2026 lock", "super@hrms.test"))
+                .thenReturn(batch);
+        ResponseEntity<?> okRes = controller.unlockBatch(
+                1L, Map.of("reason", "Revert premature Dec 2026 lock"), superAdminAuth);
+        assertEquals(HttpStatus.OK, okRes.getStatusCode());
+        assertSame(batch, okRes.getBody());
+        verify(payrollBatchService).unlockBatch(1L, "Revert premature Dec 2026 lock", "super@hrms.test");
+    }
 }
