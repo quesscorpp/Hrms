@@ -2,6 +2,10 @@ package com.hrms.backend.controller;
 
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
+import com.hrms.backend.entity.Organization;
+import com.hrms.backend.entity.User;
+import com.hrms.backend.repository.OrganizationRepository;
+import com.hrms.backend.repository.UserRepository;
 import com.hrms.backend.service.EmployeeService;
 import com.hrms.backend.service.HolidayService;
 import org.springframework.http.HttpStatus;
@@ -15,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/holidays")
@@ -23,10 +28,17 @@ public class HolidayController {
 
     private final HolidayService holidayService;
     private final EmployeeService employeeService;
+    private final UserRepository userRepository;
+    private final OrganizationRepository organizationRepository;
 
-    public HolidayController(HolidayService holidayService, EmployeeService employeeService) {
+    public HolidayController(HolidayService holidayService,
+                             EmployeeService employeeService,
+                             UserRepository userRepository,
+                             OrganizationRepository organizationRepository) {
         this.holidayService = holidayService;
         this.employeeService = employeeService;
+        this.userRepository = userRepository;
+        this.organizationRepository = organizationRepository;
     }
 
     @PostMapping
@@ -41,7 +53,7 @@ public class HolidayController {
             Holiday savedHoliday = holidayService.createHoliday(resolvedOrgId, holiday);
             return ResponseEntity.status(HttpStatus.CREATED).body(savedHoliday);
         } catch (ResponseStatusException e) {
-            return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", e.getReason()));
+            return errorResponse(e);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
@@ -66,7 +78,7 @@ public class HolidayController {
 
             return ResponseEntity.ok(holidays);
         } catch (ResponseStatusException e) {
-            return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", e.getReason()));
+            return errorResponse(e);
         }
     }
 
@@ -75,14 +87,26 @@ public class HolidayController {
     public ResponseEntity<?> getHolidayById(@PathVariable Long id, Authentication authentication) {
         try {
             Holiday holiday = holidayService.getHolidayById(id);
-            if (!isHrOrSuperAdmin(authentication)) {
-                Long userOrgId = getLoggedInUserOrgId(authentication);
-                if (holiday.getOrganization() == null || !holiday.getOrganization().getId().equals(userOrgId)) {
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                            .body(Map.of("message", "Employees can only view holidays of their own organization"));
+            if (!isSuperAdmin(authentication)) {
+                if (isHrAdmin(authentication)) {
+                    Optional<Long> ownOrgId = resolveUserOrEmployeeOrgId(authentication);
+                    if (ownOrgId.isPresent()
+                            && (holiday.getOrganization() == null
+                                || !ownOrgId.get().equals(holiday.getOrganization().getId()))) {
+                        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                                .body(Map.of("message", "HR admins can only view holidays of their own organization"));
+                    }
+                } else {
+                    Long userOrgId = getLoggedInUserOrgId(authentication);
+                    if (holiday.getOrganization() == null || !holiday.getOrganization().getId().equals(userOrgId)) {
+                        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                                .body(Map.of("message", "Employees can only view holidays of their own organization"));
+                    }
                 }
             }
             return ResponseEntity.ok(holiday);
+        } catch (ResponseStatusException e) {
+            return errorResponse(e);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", e.getMessage()));
         }
@@ -111,7 +135,7 @@ public class HolidayController {
             return ResponseEntity.ok(
                     holidayService.getHolidaysBetweenDates(resolvedOrgId, startDate, endDate));
         } catch (ResponseStatusException e) {
-            return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", e.getReason()));
+            return errorResponse(e);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
@@ -153,11 +177,38 @@ public class HolidayController {
     }
 
     private Long resolveAndAuthorizeOrgId(Long requestedOrgId, Authentication authentication) {
-        if (isHrOrSuperAdmin(authentication)) {
+        if (authentication == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        if (isSuperAdmin(authentication)) {
             if (requestedOrgId != null) {
                 return requestedOrgId;
             }
-            return getLoggedInUserOrgId(authentication);
+            return resolveUserOrEmployeeOrgId(authentication)
+                    .or(this::findDefaultOrganizationId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "No organization found. Create an organization or specify organizationId."));
+        }
+
+        if (isHrAdmin(authentication)) {
+            Optional<Long> ownOrgId = resolveUserOrEmployeeOrgId(authentication);
+            if (ownOrgId.isPresent()) {
+                if (requestedOrgId != null && !requestedOrgId.equals(ownOrgId.get())) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "HR admins can only access holidays of their own organization");
+                }
+                return ownOrgId.get();
+            }
+            if (requestedOrgId != null) {
+                return requestedOrgId;
+            }
+            return findDefaultOrganizationId()
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.BAD_REQUEST,
+                            "No organization found. Create an organization or specify organizationId."));
         }
 
         Long userOrgId = getLoggedInUserOrgId(authentication);
@@ -173,22 +224,52 @@ public class HolidayController {
         if (authentication == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
-        Employee employee = employeeService.getEmployeeByEmail(authentication.getName())
+        return resolveUserOrEmployeeOrgId(authentication)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "No employee record linked to this login"));
-        if (employee.getOrganization() == null || employee.getOrganization().getId() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Logged-in employee is not assigned to an organization");
-        }
-        return employee.getOrganization().getId();
+                        "No organization or employee record linked to this login"));
     }
 
-    private boolean isHrOrSuperAdmin(Authentication authentication) {
+    private Optional<Long> resolveUserOrEmployeeOrgId(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            return Optional.empty();
+        }
+        String trimmedEmail = authentication.getName().trim();
+
+        Optional<Long> userOrgId = userRepository.findByEmailIgnoreCase(trimmedEmail)
+                .map(User::getOrganization)
+                .map(Organization::getId);
+        if (userOrgId.isPresent()) {
+            return userOrgId;
+        }
+
+        return employeeService.getEmployeeByEmail(trimmedEmail)
+                .map(Employee::getOrganization)
+                .map(Organization::getId);
+    }
+
+    private Optional<Long> findDefaultOrganizationId() {
+        return organizationRepository.findFirstByOrderByIdAsc()
+                .map(Organization::getId);
+    }
+
+    private boolean isSuperAdmin(Authentication authentication) {
+        return hasRole(authentication, "ROLE_SUPER_ADMIN");
+    }
+
+    private boolean isHrAdmin(Authentication authentication) {
+        return hasRole(authentication, "ROLE_HR_ADMIN");
+    }
+
+    private boolean hasRole(Authentication authentication, String role) {
         if (authentication == null) return false;
         return authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
-                .anyMatch(r -> r.equals("ROLE_HR_ADMIN") || r.equals("ROLE_SUPER_ADMIN"));
+                .anyMatch(role::equals);
+    }
+
+    private ResponseEntity<?> errorResponse(ResponseStatusException e) {
+        String message = e.getReason() != null ? e.getReason() : "Request failed";
+        return ResponseEntity.status(e.getStatusCode()).body(Map.of("message", message));
     }
 }
