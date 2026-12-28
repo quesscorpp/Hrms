@@ -24,6 +24,7 @@ import com.lowagie.text.pdf.PdfWriter;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.awt.Color;
@@ -37,6 +38,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
+@Transactional(readOnly = true)
 public class PayslipService {
 
     public record PayslipSummaryItem(

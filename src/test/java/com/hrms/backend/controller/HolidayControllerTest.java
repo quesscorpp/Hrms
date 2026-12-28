@@ -3,6 +3,9 @@ package com.hrms.backend.controller;
 import com.hrms.backend.entity.Employee;
 import com.hrms.backend.entity.Holiday;
 import com.hrms.backend.entity.Organization;
+import com.hrms.backend.entity.User;
+import com.hrms.backend.repository.OrganizationRepository;
+import com.hrms.backend.repository.UserRepository;
 import com.hrms.backend.service.EmployeeService;
 import com.hrms.backend.service.HolidayService;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,17 +31,22 @@ class HolidayControllerTest {
 
     @Mock private HolidayService holidayService;
     @Mock private EmployeeService employeeService;
+    @Mock private UserRepository userRepository;
+    @Mock private OrganizationRepository organizationRepository;
 
     private HolidayController controller;
     private Authentication hrAuth;
+    private Authentication superAdminAuth;
     private Organization org;
     private Holiday holiday;
 
     @BeforeEach
     void setUp() {
-        controller = new HolidayController(holidayService, employeeService);
+        controller = new HolidayController(holidayService, employeeService, userRepository, organizationRepository);
         hrAuth = new UsernamePasswordAuthenticationToken(
                 "hr@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_HR_ADMIN")));
+        superAdminAuth = new UsernamePasswordAuthenticationToken(
+                "superadmin@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN")));
 
         org = new Organization();
         org.setId(1L);
@@ -89,5 +97,62 @@ class HolidayControllerTest {
                 "emp@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_EMPLOYEE")));
         assertEquals(HttpStatus.OK, controller.getHolidays(null, null, empAuth).getStatusCode());
         assertEquals(HttpStatus.FORBIDDEN, controller.getHolidays(2L, null, empAuth).getStatusCode());
+    }
+
+    @Test
+    void superAdminWithoutEmployeeOrOrg_fallsBackToFirstOrganization() {
+        Organization stagingOrg = new Organization();
+        stagingOrg.setId(7L);
+
+        User bootstrappedAdmin = new User();
+        bootstrappedAdmin.setEmail("superadmin@hrms.test");
+        bootstrappedAdmin.setOrganization(null);
+
+        when(userRepository.findByEmailIgnoreCase("superadmin@hrms.test")).thenReturn(Optional.of(bootstrappedAdmin));
+        when(employeeService.getEmployeeByEmail("superadmin@hrms.test")).thenReturn(Optional.empty());
+        when(organizationRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.of(stagingOrg));
+        when(holidayService.createHoliday(7L, holiday)).thenReturn(holiday);
+
+        ResponseEntity<?> res = controller.createHoliday(null, holiday, superAdminAuth);
+        assertEquals(HttpStatus.CREATED, res.getStatusCode());
+        verify(holidayService).createHoliday(7L, holiday);
+    }
+
+    @Test
+    void superAdminWithoutOrg_returnsBadRequestWhenNoOrganizationExists() {
+        when(userRepository.findByEmailIgnoreCase("superadmin@hrms.test")).thenReturn(Optional.empty());
+        when(employeeService.getEmployeeByEmail("superadmin@hrms.test")).thenReturn(Optional.empty());
+        when(organizationRepository.findFirstByOrderByIdAsc()).thenReturn(Optional.empty());
+
+        ResponseEntity<?> res = controller.createHoliday(null, holiday, superAdminAuth);
+        assertEquals(HttpStatus.BAD_REQUEST, res.getStatusCode());
+    }
+
+    @Test
+    void hrAdmin_resolvesOrgFromUserWithoutEmployee_andEnforcesOwnOrgScoping() {
+        Organization org7 = new Organization();
+        org7.setId(7L);
+        User hrUser = new User();
+        hrUser.setEmail("hr@hrms.test");
+        hrUser.setOrganization(org7);
+
+        when(userRepository.findByEmailIgnoreCase("hr@hrms.test")).thenReturn(Optional.of(hrUser));
+        when(holidayService.createHoliday(7L, holiday)).thenReturn(holiday);
+        when(holidayService.getHolidayById(20L)).thenReturn(holiday);
+
+        assertEquals(HttpStatus.CREATED, controller.createHoliday(null, holiday, hrAuth).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.createHoliday(8L, holiday, hrAuth).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, controller.getHolidayById(20L, hrAuth).getStatusCode());
+        verifyNoInteractions(employeeService);
+    }
+
+    @Test
+    void employeeWithoutLinkedOrgOrEmployee_returnsNotFound() {
+        Authentication unlinkedEmp = new UsernamePasswordAuthenticationToken(
+                "unlinked@hrms.test", "pw", List.of(new SimpleGrantedAuthority("ROLE_EMPLOYEE")));
+        when(userRepository.findByEmailIgnoreCase("unlinked@hrms.test")).thenReturn(Optional.empty());
+        when(employeeService.getEmployeeByEmail("unlinked@hrms.test")).thenReturn(Optional.empty());
+
+        assertEquals(HttpStatus.NOT_FOUND, controller.getHolidays(null, null, unlinkedEmp).getStatusCode());
     }
 }

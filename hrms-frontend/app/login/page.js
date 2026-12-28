@@ -338,7 +338,7 @@ export default function LoginPage() {
               Forgot password?
             </Link>
             <Link href="/signup" className="text-slate-400 transition hover:text-white">
-              Create account
+              Sign up
             </Link>
           </div>
         </div>
