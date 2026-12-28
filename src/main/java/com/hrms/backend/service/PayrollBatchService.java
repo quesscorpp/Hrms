@@ -3,6 +3,8 @@ package com.hrms.backend.service;
 import com.hrms.backend.entity.PayrollBatch;
 import com.hrms.backend.entity.PayrollBatch.BatchStatus;
 import com.hrms.backend.repository.PayrollBatchRepository;
+import com.hrms.backend.repository.PayrollRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,11 +22,20 @@ public class PayrollBatchService {
 
     private final PayrollBatchRepository payrollBatchRepository;
     private final AuditTrailService auditTrailService;
+    private final PayrollRepository payrollRepository;
 
     public PayrollBatchService(PayrollBatchRepository payrollBatchRepository,
                                AuditTrailService auditTrailService) {
+        this(payrollBatchRepository, auditTrailService, null);
+    }
+
+    @Autowired
+    public PayrollBatchService(PayrollBatchRepository payrollBatchRepository,
+                               AuditTrailService auditTrailService,
+                               PayrollRepository payrollRepository) {
         this.payrollBatchRepository = payrollBatchRepository;
         this.auditTrailService = auditTrailService;
+        this.payrollRepository = payrollRepository;
     }
 
     public List<PayrollBatch> getAllBatches() {
@@ -119,6 +130,19 @@ public class PayrollBatchService {
         }
     }
 
+    private void assertMonthCanBeLocked(String payrollMonth) {
+        validateMonthFormat(payrollMonth);
+        YearMonth targetMonth = YearMonth.parse(payrollMonth);
+        YearMonth currentMonth = YearMonth.now();
+        if (!targetMonth.isBefore(currentMonth)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Cannot lock payroll batch for " + payrollMonth
+                            + " before the month has ended. Only completed past months (before "
+                            + currentMonth + ") can be locked.");
+        }
+    }
+
     @Transactional
     public PayrollBatch transitionStatus(Long batchId, BatchStatus targetStatus, String actor) {
         PayrollBatch batch = payrollBatchRepository.findById(batchId)
@@ -146,6 +170,10 @@ public class PayrollBatchService {
                     "Invalid status transition from " + current + " to " + targetStatus);
         }
 
+        if (targetStatus == BatchStatus.LOCKED) {
+            assertMonthCanBeLocked(batch.getPayrollMonth());
+        }
+
         Map<String, Object> oldState = snapshotBatch(batch);
 
         batch.setStatus(targetStatus);
@@ -169,6 +197,60 @@ public class PayrollBatchService {
                 oldState,
                 newState,
                 "Batch " + saved.getId() + " (" + saved.getPayrollMonth() + ") transitioned from " + current + " to " + targetStatus
+        );
+
+        return saved;
+    }
+
+    @Transactional
+    public PayrollBatch unlockBatch(Long batchId, String reason, String actor) {
+        if (reason == null || reason.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "A non-empty reason is required to unlock a payroll batch.");
+        }
+
+        PayrollBatch batch = payrollBatchRepository.findById(batchId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Payroll batch not found with id: " + batchId));
+
+        if (batch.getStatus() != BatchStatus.LOCKED) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Only LOCKED payroll batches can be unlocked (current status: " + batch.getStatus() + ").");
+        }
+
+        if (payrollRepository != null) {
+            boolean hasPaidPayslips = payrollRepository.findByBatchId(batchId).stream()
+                    .anyMatch(p -> p.getStatus() != null && "PAID".equalsIgnoreCase(p.getStatus().trim()));
+            if (hasPaidPayslips) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Cannot unlock payroll batch " + batchId + " (" + batch.getPayrollMonth()
+                                + ") because finalized PAID payroll records exist for this batch.");
+            }
+        }
+
+        Map<String, Object> oldState = snapshotBatch(batch);
+
+        batch.setStatus(BatchStatus.DRAFT);
+        batch.setLockedBy(null);
+        batch.setLockedAt(null);
+        batch.setApprovedBy(null);
+        batch.setApprovedAt(null);
+
+        PayrollBatch saved = payrollBatchRepository.save(batch);
+        Map<String, Object> newState = snapshotBatch(saved);
+        String performedBy = (actor == null || actor.isBlank()) ? "SUPER_ADMIN" : actor.trim();
+        String safeReason = reason.trim();
+
+        auditTrailService.recordMutation(
+                "PAYROLL_BATCH_UNLOCKED",
+                "PayrollBatch",
+                saved.getId(),
+                oldState,
+                newState,
+                "Batch " + saved.getId() + " (" + saved.getPayrollMonth()
+                        + ") unlocked from LOCKED to DRAFT by " + performedBy + " | Reason: " + safeReason
         );
 
         return saved;

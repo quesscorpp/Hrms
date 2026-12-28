@@ -75,7 +75,12 @@ public class PayrollLockFilter extends OncePerRequestFilter {
             return;
         }
 
-        boolean isFreezeProtected = uri.startsWith("/api/v1/attendance")
+        boolean isGeofenceConfig = uri.equals("/api/v1/attendance/geofence")
+                || uri.startsWith("/api/v1/attendance/geofence/");
+        boolean isRegularization = uri.equals("/api/v1/attendance/regularizations")
+                || uri.startsWith("/api/v1/attendance/regularizations/");
+
+        boolean isFreezeProtected = (uri.startsWith("/api/v1/attendance") && !isGeofenceConfig)
                 || uri.startsWith("/api/v1/salary")
                 || uri.startsWith("/api/v1/payroll/structure")
                 || uri.startsWith("/api/v1/payroll/components")
@@ -98,7 +103,8 @@ public class PayrollLockFilter extends OncePerRequestFilter {
             }
         }
 
-        boolean isMonthlyLockProtected = uri.startsWith("/api/v1/attendance")
+        // Geofence config does not mutate attendance; regularization lock checks run in TimeRegularizationService using the actual attendanceDate
+        boolean isMonthlyLockProtected = (uri.startsWith("/api/v1/attendance") && !isGeofenceConfig && !isRegularization)
                 || uri.startsWith("/api/v1/salary")
                 || (uri.startsWith("/api/v1/payroll")
                     && !uri.startsWith("/api/v1/payroll/calculate-single")
