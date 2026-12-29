@@ -113,20 +113,32 @@ public class ForgotPasswordOtpService {
         }
 
         Instant now = Instant.now();
-        OtpEntry existing = otpStore.get(normalizedAccount);
-        if (existing != null && resendCooldownSeconds > 0
-                && now.isBefore(existing.createdAt.plusSeconds(resendCooldownSeconds))) {
-            long waitSeconds = ChronoUnit.SECONDS.between(now, existing.createdAt.plusSeconds(resendCooldownSeconds)) + 1;
+        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
+        OtpEntry newEntry = new OtpEntry(otp, now, now.plus(OTP_EXPIRY_MINUTES, ChronoUnit.MINUTES));
+        final long[] waitSecondsHolder = new long[]{-1L};
+
+        otpStore.compute(normalizedAccount, (key, existing) -> {
+            if (existing != null && resendCooldownSeconds > 0
+                    && now.isBefore(existing.createdAt.plusSeconds(resendCooldownSeconds))) {
+                waitSecondsHolder[0] = ChronoUnit.SECONDS.between(now, existing.createdAt.plusSeconds(resendCooldownSeconds)) + 1;
+                return existing;
+            }
+            return newEntry;
+        });
+
+        if (waitSecondsHolder[0] >= 0) {
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
-                    "Please wait " + waitSeconds + " seconds before requesting a new OTP");
+                    "Please wait " + waitSecondsHolder[0] + " seconds before requesting a new OTP");
         }
 
-        String otp = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));
-        OtpEntry entry = new OtpEntry(otp, now, now.plus(OTP_EXPIRY_MINUTES, ChronoUnit.MINUTES));
-        otpStore.put(normalizedAccount, entry);
-
-        String deliveryMode = deliverOtpEmail(user, recipientEmail, otp);
+        String deliveryMode;
+        try {
+            deliveryMode = deliverOtpEmail(user, recipientEmail, otp);
+        } catch (RuntimeException ex) {
+            otpStore.remove(normalizedAccount, newEntry);
+            throw ex;
+        }
         return new SendOtpResponse(
                 "OTP sent successfully to " + recipientEmail,
                 recipientEmail,

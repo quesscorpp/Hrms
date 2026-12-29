@@ -136,6 +136,14 @@ public class AuthController {
             ));
         }
 
+        if (tokenBlacklistService.isTokenBlacklisted(rawToken)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", 401,
+                    "error", "Unauthorized",
+                    "message", "Session token has been logged out. Please log in again."
+            ));
+        }
+
         String email;
         try {
             if (Boolean.TRUE.equals(jwtUtil.isTokenExpired(rawToken))) {
@@ -277,8 +285,10 @@ public class AuthController {
         String authHeader = request.getHeader("Authorization");
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            String token = authHeader.substring(7);
-            tokenBlacklistService.blacklistToken(token);
+            String token = authHeader.substring(7).trim();
+            if (!token.isEmpty()) {
+                tokenBlacklistService.blacklistToken(token);
+            }
             response.put("message", "Logged out successfully.");
             return ResponseEntity.ok(response);
         }

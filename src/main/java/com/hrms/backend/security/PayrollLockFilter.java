@@ -76,7 +76,9 @@ public class PayrollLockFilter extends OncePerRequestFilter {
         }
 
         boolean isGeofenceConfig = uri.equals("/api/v1/attendance/geofence")
-                || uri.startsWith("/api/v1/attendance/geofence/");
+                || uri.startsWith("/api/v1/attendance/geofence/")
+                || uri.equals("/api/v1/admin/geofence-config")
+                || uri.startsWith("/api/v1/admin/geofence-config/");
         boolean isRegularization = uri.equals("/api/v1/attendance/regularizations")
                 || uri.startsWith("/api/v1/attendance/regularizations/");
 
@@ -103,11 +105,14 @@ public class PayrollLockFilter extends OncePerRequestFilter {
             }
         }
 
-        // Geofence config does not mutate attendance; regularization lock checks run in TimeRegularizationService using the actual attendanceDate
+        // Geofence config & read-only calculators do not mutate payroll/attendance;
+        // regularization lock checks run in TimeRegularizationService using the actual attendanceDate.
         boolean isMonthlyLockProtected = (uri.startsWith("/api/v1/attendance") && !isGeofenceConfig && !isRegularization)
                 || uri.startsWith("/api/v1/salary")
                 || (uri.startsWith("/api/v1/payroll")
                     && !uri.startsWith("/api/v1/payroll/calculate-single")
+                    && !uri.startsWith("/api/v1/payroll/calculate-arrears")
+                    && !uri.startsWith("/api/v1/payroll/evaluate-formula")
                     && !uri.startsWith("/api/v1/payroll/batches")
                     && !uri.startsWith("/api/v1/payroll/draft")
                     && !uri.startsWith("/api/v1/payroll/freeze")
