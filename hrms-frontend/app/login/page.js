@@ -95,7 +95,7 @@ export default function LoginPage() {
       setSuccess(true);
       await new Promise((resolve) => setTimeout(resolve, 1200));
 
-      router.push("/dashboard");
+      router.replace("/dashboard");
     } catch (error) {
       showError(error.message || "Unable to login. Please try again.");
     } finally {
