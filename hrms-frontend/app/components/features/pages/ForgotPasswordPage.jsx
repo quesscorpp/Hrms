@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AuthLayout from "../layouts/AuthLayout.jsx";
@@ -33,6 +33,7 @@ export default function ForgotPasswordPage() {
   const [alert, setAlert] = useState({ type: "", message: "" });
   const [sentInfo, setSentInfo] = useState(null);
   const [cooldown, setCooldown] = useState(0);
+    const sending = useRef(false);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -48,10 +49,13 @@ export default function ForgotPasswordPage() {
       setErrors({ email: "Enter a valid email address" });
       return;
     }
+        if (sending.current) return; // ignore a second click while the first OTP request is running
     setErrors({});
+    sending.current = true;
     setLoading(true);
     const result = await callApi(() => sendResetOtp({ email: email.trim() }));
     setLoading(false);
+    sending.current = false;
 
     if (result.ok) {
       setSentInfo(result.data || {});

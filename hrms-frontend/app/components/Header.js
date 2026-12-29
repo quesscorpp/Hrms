@@ -19,7 +19,7 @@ export default function Header() {
 
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    window.location.assign(new URL("/login", window.location.origin).href);
+        window.location.replace(new URL("/login", window.location.origin).href);
   };
 
   // First letter of the name for the avatar.

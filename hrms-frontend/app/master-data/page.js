@@ -2,7 +2,7 @@
 
 // S-44  Department & Designation master data (HR): list, add, rename, delete.
 // API: GET/POST /api/v1/departments, /api/v1/designations   PUT/DELETE .../{id}
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, Trash2, Check, X } from "lucide-react";
 import MainLayout from "../components/MainLayout";
 import Alert from "../components/common/Alert";
@@ -19,6 +19,8 @@ function MasterList({ kind, title, hint }) {
   const [name, setName] = useState("");
   const [editId, setEditId] = useState(null);
   const [editName, setEditName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -50,10 +52,18 @@ function MasterList({ kind, title, hint }) {
 
   const add = async (e) => {
     e.preventDefault();
+    if (busy.current) return; // ignore a second click while the first one is saving
     const v = name.trim();
     if (v.length < 2) return setMsg({ type: "error", text: "Enter at least 2 characters." });
     if (items.some((i) => i.name.toLowerCase() === v.toLowerCase())) return setMsg({ type: "error", text: `${v} already exists.` });
-    if (await run(() => saveMaster(kind, { name: v, code: "" }), `${v} added.`)) setName("");
+    busy.current = true;
+    setSaving(true);
+    try {
+      if (await run(() => saveMaster(kind, { name: v, code: "" }), `${v} added.`)) setName("");
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
   };
 
   const rename = async (item) => {
@@ -75,7 +85,7 @@ function MasterList({ kind, title, hint }) {
 
       <form onSubmit={add} className="mb-4 flex gap-2">
         <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`New ${title.toLowerCase().replace(/s$/, "")} name`} className={inputClass} />
-        <button className="shrink-0 rounded-full bg-sky-500 px-5 text-sm font-semibold text-white hover:bg-sky-400">Add</button>
+        <button disabled={saving} className="shrink-0 rounded-full bg-sky-500 px-5 text-sm font-semibold text-white hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-70">{saving ? "Adding..." : "Add"}</button>
       </form>
 
       <ul className="divide-y divide-white/10 rounded-xl border border-white/10">

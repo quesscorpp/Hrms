@@ -26,7 +26,7 @@ const logoutNow = () => {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
   localStorage.removeItem("employeeId");
-  window.location.assign(new URL("/login", window.location.origin).href);
+    window.location.replace(new URL("/login", window.location.origin).href);
 };
 
 export default function SessionExpiryWatcher() {
