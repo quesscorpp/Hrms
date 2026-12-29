@@ -5,6 +5,8 @@ import com.hrms.backend.entity.Organization;
 import com.hrms.backend.repository.BranchRepository;
 import com.hrms.backend.repository.OrganizationRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.util.List;
 
 @Service
@@ -18,6 +20,7 @@ public class BranchServiceImpl implements BranchService {
     }
 
     @Override
+    @Transactional
     public Branch saveBranch(Branch branch) {
         if (branch.getOrganization() != null && branch.getOrganization().getId() != null) {
             Organization org = organizationRepository.findById(branch.getOrganization().getId())
@@ -28,5 +31,8 @@ public class BranchServiceImpl implements BranchService {
     }
 
     @Override
-    public List<Branch> getAllBranches() { return branchRepository.findAll(); }
+    @Transactional(readOnly = true)
+    public List<Branch> getAllBranches() {
+        return branchRepository.findAll();
+    }
 }
