@@ -50,7 +50,8 @@ public class OffboardingService {
         if (payload.getEmployeeId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "employeeId is required");
         }
-        Employee employee = employeeRepository.findById(payload.getEmployeeId())
+        Employee employee = employeeRepository.findByIdForUpdate(payload.getEmployeeId())
+                .or(() -> employeeRepository.findById(payload.getEmployeeId()))
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Employee not found: " + payload.getEmployeeId()));
 

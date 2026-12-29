@@ -14,6 +14,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -86,6 +87,7 @@ public class DepartmentController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<?> createDepartment(@RequestBody Department body, Authentication auth) {
         if (!canEdit(auth)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -115,11 +117,30 @@ public class DepartmentController {
                     .body(Map.of("message", "Branch not found"));
         }
 
+        // Acquire row-level lock on parent branch to serialize concurrent creates across threads/instances
+        if (branch.getId() != null) {
+            branch = branchRepository.findByIdForUpdate(branch.getId()).orElse(branch);
+        }
+
+        if (departmentRepository.existsByNameIgnoreCase(name)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Department name already exists"));
+        }
+        if (code != null && departmentRepository.existsByCodeIgnoreCase(code)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Department code already exists"));
+        }
+
         body.setId(null);
         body.setName(name);
         body.setCode(code);
         body.setBranch(branch);
-        return ResponseEntity.status(HttpStatus.CREATED).body(departmentRepository.save(body));
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(departmentRepository.save(body));
+        } catch (DataIntegrityViolationException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Department name or code already exists"));
+        }
     }
 
     @PutMapping("/{id}")
