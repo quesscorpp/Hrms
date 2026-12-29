@@ -58,8 +58,12 @@ public class DocumentController {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Document file is required");
         }
+        if (docType == null || docType.isBlank()) {
+            throw new IllegalArgumentException("Document type is required");
+        }
         documentUploadService.validateDocumentMetadata(
                 file.getOriginalFilename(), file.getContentType(), file.getSize());
+        documentUploadService.validateDocumentContent(file);
 
         String fileUrl = s3Service.uploadFile(file, "documents/");
 
@@ -95,7 +99,8 @@ public class DocumentController {
         Document doc = documentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found"));
 
-        if ("QUARANTINED".equalsIgnoreCase(doc.getStatus())) {
+        if ("QUARANTINED".equalsIgnoreCase(doc.getStatus())
+                || "INFECTED".equalsIgnoreCase(doc.getScanStatus())) {
             return ResponseEntity.status(423).body(Map.of(
                     "error", "Document is quarantined due to malware scan and cannot be downloaded.",
                     "status", doc.getStatus()

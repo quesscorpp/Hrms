@@ -12,9 +12,14 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.ArrayList;
@@ -43,6 +48,51 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<?> handleIllegalArgument(IllegalArgumentException ex) {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage(), "BAD_REQUEST", Map.of());
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<?> handleResponseStatus(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        HttpStatus resolved = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
+        String message = ex.getReason() != null && !ex.getReason().isBlank()
+                ? ex.getReason()
+                : resolved.getReasonPhrase();
+        return build(resolved, message, resolved.name(), Map.of());
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<?> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        return build(HttpStatus.CONTENT_TOO_LARGE,
+                "Uploaded file exceeds the maximum allowed size limit (5MB).",
+                "FILE_TOO_LARGE",
+                Map.of("file", List.of("File size must be less than 5MB")));
+    }
+
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<?> handleMissingPart(MissingServletRequestPartException ex) {
+        String part = ex.getRequestPartName() != null ? ex.getRequestPartName() : "file";
+        String message = "file".equals(part)
+                ? "Document file is required"
+                : "Required request part '" + part + "' is missing";
+        return build(HttpStatus.BAD_REQUEST, message, "MISSING_PART",
+                Map.of(part, List.of(message)));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<?> handleMissingParam(MissingServletRequestParameterException ex) {
+        String name = ex.getParameterName() != null ? ex.getParameterName() : "parameter";
+        return build(HttpStatus.BAD_REQUEST,
+                "Required parameter '" + name + "' is missing",
+                "MISSING_PARAMETER",
+                Map.of(name, List.of("Required parameter is missing")));
+    }
+
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<?> handleMultipartException(MultipartException ex) {
+        return build(HttpStatus.BAD_REQUEST,
+                "Invalid multipart file upload request.",
+                "INVALID_MULTIPART_REQUEST",
+                Map.of());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
