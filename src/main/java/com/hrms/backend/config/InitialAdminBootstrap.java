@@ -103,8 +103,8 @@ public class InitialAdminBootstrap implements CommandLineRunner {
             userRepository.save(admin);
             log.info("Initial {} user bootstrapped successfully for email {}.", SUPER_ADMIN_ROLE, normalizedEmail);
         } catch (DataIntegrityViolationException ex) {
-            log.warn("Initial {} bootstrap skipped for email {}: account already exists.",
-                    SUPER_ADMIN_ROLE, normalizedEmail);
+            log.warn("Initial {} bootstrap skipped for email {} due to {}: account may already exist or violate a constraint.",
+                    SUPER_ADMIN_ROLE, normalizedEmail, ex.getClass().getSimpleName());
         }
     }
 
