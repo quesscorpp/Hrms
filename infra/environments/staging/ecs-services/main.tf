@@ -132,7 +132,7 @@ module "web" {
   log_group_name     = var.log_group_web
 
   cpu_architecture           = "ARM64"
-  capacity_provider_strategy = [{ capacity_provider = "FARGATE_SPOT", weight = 1 }]
+  capacity_provider_strategy = [{ capacity_provider = "FARGATE", weight = 1, base = 1 }]
 }
 
 # Worker: same image as the API (Naresh confirmed). QUEUE_WORKER_ENABLED=true turns the queue worker on.
