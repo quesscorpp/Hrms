@@ -56,15 +56,16 @@ class StatutoryRulesDataSeederTest {
         // Historical date (FY 2024-25) resolves historical PF ceiling (15,000) and FY24-25 TDS slabs
         StatutoryConfig fy24Config = statutoryConfigService.getActiveConfig(LocalDate.of(2024, 10, 15));
         assertThat(fy24Config.getPfWageCeiling()).isEqualByComparingTo("15000.00");
-        assertThat(fy24Config.getEsiPercent()).isEqualByComparingTo("0.75");
+        assertThat(fy24Config.getEsiPercent()).isEqualByComparingTo("1.75");
 
         List<TdsTaxSlab> fy24Tds = statutoryConfigService.getEffectiveTdsSlabs("NEW_REGIME", LocalDate.of(2024, 10, 15));
         assertThat(fy24Tds).hasSize(6);
         assertThat(fy24Tds.get(0).getMaxAnnualIncome()).isEqualByComparingTo("300000.00");
 
-        // Current date resolves updated PF ceiling (25,000) and FY25-26+ TDS slabs
+        // Current date resolves updated PF ceiling (25,000), 1.75% ESI, and FY25-26+ TDS slabs
         StatutoryConfig currentConfig = statutoryConfigService.getActiveConfig(LocalDate.of(2026, 12, 1));
         assertThat(currentConfig.getPfWageCeiling()).isEqualByComparingTo("25000.00");
+        assertThat(currentConfig.getEsiPercent()).isEqualByComparingTo("1.75");
 
         List<TdsTaxSlab> currentTds = statutoryConfigService.getEffectiveTdsSlabs("NEW_REGIME", LocalDate.of(2026, 12, 1));
         assertThat(currentTds).hasSize(7);
