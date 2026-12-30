@@ -5,6 +5,7 @@ import com.hrms.backend.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ import software.amazon.awssdk.services.ses.model.SendEmailResponse;
 import software.amazon.awssdk.services.ses.model.SesException;
 
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
@@ -75,8 +77,8 @@ public class ForgotPasswordOtpService {
     @Value("${app.otp.email-mode:auto}")
     private String otpEmailMode;
 
-    @Value("${app.otp.resend-cooldown-seconds:30}")
-    private long resendCooldownSeconds;
+    @Value("${app.otp.resend-cooldown-seconds:60}")
+    private long resendCooldownSeconds = 60L;
 
     @Value("${aws.ses.sender-email:}")
     private String senderEmail;
@@ -118,18 +120,32 @@ public class ForgotPasswordOtpService {
         final long[] waitSecondsHolder = new long[]{-1L};
 
         otpStore.compute(normalizedAccount, (key, existing) -> {
-            if (existing != null && resendCooldownSeconds > 0
-                    && now.isBefore(existing.createdAt.plusSeconds(resendCooldownSeconds))) {
-                waitSecondsHolder[0] = ChronoUnit.SECONDS.between(now, existing.createdAt.plusSeconds(resendCooldownSeconds)) + 1;
-                return existing;
+            if (existing != null && resendCooldownSeconds > 0) {
+                Instant unlockAt = existing.createdAt.plusSeconds(resendCooldownSeconds);
+                if (now.isBefore(unlockAt)) {
+                    long remainingMillis = Duration.between(now, unlockAt).toMillis();
+                    waitSecondsHolder[0] = Math.max(
+                            1L,
+                            Math.min(resendCooldownSeconds, (remainingMillis + 999L) / 1000L)
+                    );
+                    return existing;
+                }
             }
             return newEntry;
         });
 
         if (waitSecondsHolder[0] >= 0) {
+            long waitSeconds = waitSecondsHolder[0];
+            HttpHeaders headers = new HttpHeaders();
+            headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(waitSeconds));
             throw new ResponseStatusException(
                     HttpStatus.TOO_MANY_REQUESTS,
-                    "Please wait " + waitSecondsHolder[0] + " seconds before requesting a new OTP");
+                    "Please wait " + waitSeconds + " seconds before requesting a new OTP") {
+                @Override
+                public HttpHeaders getHeaders() {
+                    return headers;
+                }
+            };
         }
 
         String deliveryMode;

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -44,7 +45,7 @@ class ForgotPasswordOtpServiceTest {
         };
         ReflectionTestUtils.setField(service, "storageType", "local");
         ReflectionTestUtils.setField(service, "otpEmailMode", "local");
-        ReflectionTestUtils.setField(service, "resendCooldownSeconds", 30L);
+        ReflectionTestUtils.setField(service, "resendCooldownSeconds", 60L);
         ReflectionTestUtils.setField(service, "senderEmail", "kovuru.hemanth.product@qmail.quesscorp.com");
         ReflectionTestUtils.setField(service, "region", "ap-south-1");
         service.clearOtpStoreForTest();
@@ -72,6 +73,10 @@ class ForgotPasswordOtpServiceTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> service.sendOtp("varma@hrms.test", "VARMA@hrms.test"));
         assertEquals(HttpStatus.TOO_MANY_REQUESTS, ex.getStatusCode());
+        String retryAfter = ex.getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        assertNotNull(retryAfter, "Retry-After header must be set on 429");
+        long retrySeconds = Long.parseLong(retryAfter);
+        assertTrue(retrySeconds >= 1 && retrySeconds <= 60, "Expected Retry-After in 1..60s, got " + retrySeconds);
         verify(userRepository, never()).findAll();
     }
 

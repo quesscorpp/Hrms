@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -21,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,6 +38,7 @@ class TimeRegularizationServiceTest {
     @Mock private AttendanceRepository attendanceRepository;
     @Mock private AttendanceCalculationService calculationService;
     @Mock private AuditLogRepository auditLogRepository;
+    @Mock private PayrollBatchService payrollBatchService;
 
     private TimeRegularizationService service;
     private Authentication empAuth;
@@ -45,7 +48,8 @@ class TimeRegularizationServiceTest {
     @BeforeEach
     void setUp() {
         service = new TimeRegularizationService(
-                regRepository, employeeRepository, attendanceRepository, calculationService, auditLogRepository);
+                regRepository, employeeRepository, attendanceRepository,
+                calculationService, auditLogRepository, payrollBatchService);
         empAuth = new UsernamePasswordAuthenticationToken("emp@hrms.test", "pw", List.of());
         mgrAuth = new UsernamePasswordAuthenticationToken("mgr@hrms.test", "pw", List.of());
         hrAuth = new UsernamePasswordAuthenticationToken(
@@ -199,5 +203,52 @@ class TimeRegularizationServiceTest {
         List<TimeRegularizationRequest> approvedList = service.bulkAction(List.of(22L), "APPROVE", "OK", mgrAuth);
         assertEquals("MANAGER_APPROVED", approvedList.get(0).getStatus());
         assertThrows(ResponseStatusException.class, () -> service.bulkAction(List.of(22L), "INVALID", "OK", mgrAuth));
+    }
+
+    @Test
+    void previousMonthSubmitsWhenCurrentMonthLocked_andLockedMonthRejected() {
+        Employee employee = emp(1L, "emp@hrms.test", "EMP001", "mgr@hrms.test");
+        LocalDate currentMonthDate = LocalDate.now();
+        LocalDate prevMonthDate = currentMonthDate.minusMonths(1).withDayOfMonth(15);
+        String currentMonthKey = YearMonth.from(currentMonthDate).toString();
+        String prevMonthKey = YearMonth.from(prevMonthDate).toString();
+
+        when(payrollBatchService.isMonthLocked(currentMonthKey)).thenReturn(true);
+        when(payrollBatchService.isMonthLocked(prevMonthKey)).thenReturn(false);
+        when(employeeRepository.findById(1L)).thenReturn(Optional.of(employee));
+        when(regRepository.existsByEmployeeIdAndAttendanceDateAndStatusIn(eq(1L), eq(prevMonthDate), anyList()))
+                .thenReturn(false);
+        when(attendanceRepository.findByEmployeeIdAndAttendanceDate(1L, prevMonthDate))
+                .thenReturn(Optional.empty());
+        when(regRepository.save(any(TimeRegularizationRequest.class))).thenAnswer(inv -> {
+            TimeRegularizationRequest r = inv.getArgument(0);
+            r.setId(99L);
+            return r;
+        });
+
+        // 1. Previous unlocked month submits cleanly even when current month is LOCKED
+        TimeRegularizationRequest prevReq = new TimeRegularizationRequest();
+        prevReq.setEmployeeId(1L);
+        prevReq.setAttendanceDate(prevMonthDate);
+        prevReq.setMissedType("CHECK_IN");
+        prevReq.setRequestedCheckIn(LocalTime.of(9, 15));
+        prevReq.setReason("Previous month biometric miss");
+
+        TimeRegularizationRequest saved = service.submitRequest(prevReq, empAuth);
+        assertEquals("PENDING_MANAGER", saved.getStatus());
+        assertEquals(prevMonthDate, saved.getAttendanceDate());
+
+        // 2. Date inside a LOCKED month is rejected with 403 PAYROLL_MONTH_LOCKED
+        TimeRegularizationRequest lockedReq = new TimeRegularizationRequest();
+        lockedReq.setEmployeeId(1L);
+        lockedReq.setAttendanceDate(currentMonthDate);
+        lockedReq.setMissedType("CHECK_IN");
+        lockedReq.setRequestedCheckIn(LocalTime.of(9, 15));
+        lockedReq.setReason("Locked month attempt");
+
+        StrictWorkTimeException lockedEx = assertThrows(
+                StrictWorkTimeException.class, () -> service.submitRequest(lockedReq, empAuth));
+        assertEquals(HttpStatus.FORBIDDEN, lockedEx.getStatus());
+        assertEquals("PAYROLL_MONTH_LOCKED", lockedEx.getErrorCode());
     }
 }
