@@ -146,11 +146,20 @@ class AuthControllerTest {
         empRole.setName("EMPLOYEE");
         when(roleRepository.findByName("EMPLOYEE")).thenReturn(Optional.of(empRole));
         when(passwordEncoder.encode("pw123")).thenReturn("ENC_PW");
+        when(employeeRepository.findFirstByEmailIgnoreCase("fresh@hrms.test")).thenReturn(Optional.empty());
+        when(employeeRepository.save(any(Employee.class))).thenAnswer(inv -> {
+            Employee e = inv.getArgument(0);
+            e.setId(100L);
+            return e;
+        });
 
         ResponseEntity<?> signedUp = controller.signup(Map.of(
                 "email", "fresh@hrms.test", "password", "pw123",
                 "fullName", "Fresh User", "companyName", "Acme"));
         assertEquals(HttpStatus.OK, signedUp.getStatusCode());
+        assertEquals(Boolean.TRUE, ((Map<?, ?>) signedUp.getBody()).get("employeeLinked"));
+        assertEquals(100L, ((Map<?, ?>) signedUp.getBody()).get("employeeId"));
+        verify(employeeRepository).save(any(Employee.class));
 
         HttpServletRequest logoutReq = mock(HttpServletRequest.class);
         assertEquals(HttpStatus.BAD_REQUEST, controller.logout(logoutReq).getStatusCode());

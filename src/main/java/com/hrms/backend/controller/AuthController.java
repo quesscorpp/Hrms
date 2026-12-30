@@ -228,6 +228,7 @@ public class AuthController {
     }
 
     @PostMapping("/signup")
+    @Transactional
     public ResponseEntity<?> signup(@RequestBody Map<String, String> userData) {
         String email = userData.get("email") != null ? userData.get("email").trim() : "";
         String password = userData.get("password") != null ? userData.get("password") : "";
@@ -276,11 +277,34 @@ public class AuthController {
 
         userRepository.save(newUser);
 
+        Employee linkedEmployee = employeeRepository.findFirstByEmailIgnoreCase(email)
+                .orElseGet(() -> {
+                    String displayName = fullName.isEmpty() ? email.split("@")[0] : fullName;
+                    int spaceIdx = displayName.indexOf(' ');
+                    String firstName = spaceIdx > 0 ? displayName.substring(0, spaceIdx).trim() : displayName;
+                    String lastName = spaceIdx > 0 ? displayName.substring(spaceIdx + 1).trim() : "Employee";
+                    if (lastName.isEmpty()) {
+                        lastName = "Employee";
+                    }
+
+                    Employee emp = new Employee();
+                    emp.setOrganization(organization);
+                    emp.setEmployeeCode("EMP-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT));
+                    emp.setFirstName(firstName);
+                    emp.setLastName(lastName);
+                    emp.setEmail(email);
+                    emp.setStatus("ACTIVE");
+                    Employee saved = employeeRepository.save(emp);
+                    return saved != null ? saved : emp;
+                });
+
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("message", "User registered successfully");
         response.put("role", role.getName());
         response.put("companyName", organization.getName());
         response.put("organizationId", organization.getId());
+        response.put("employeeId", linkedEmployee.getId());
+        response.put("employeeLinked", true);
         return ResponseEntity.ok(response);
     }
 

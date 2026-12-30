@@ -47,7 +47,7 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
         StatutoryConfig historical = new StatutoryConfig();
         historical.setPfPercent(new BigDecimal("12.00"));
         historical.setPfWageCeiling(new BigDecimal("15000.00"));
-        historical.setEsiPercent(new BigDecimal("0.75"));
+        historical.setEsiPercent(new BigDecimal("1.75"));
         historical.setEsiGrossThreshold(new BigDecimal("21000.00"));
         historical.setEffectiveFrom(LocalDate.of(2020, 1, 1));
         historical.setEffectiveTo(LocalDate.of(2026, 9, 16));
@@ -56,7 +56,7 @@ public class StatutoryRulesDataSeeder implements CommandLineRunner {
         StatutoryConfig current = new StatutoryConfig();
         current.setPfPercent(new BigDecimal("12.00"));
         current.setPfWageCeiling(new BigDecimal("25000.00"));
-        current.setEsiPercent(new BigDecimal("0.75"));
+        current.setEsiPercent(new BigDecimal("1.75"));
         current.setEsiGrossThreshold(new BigDecimal("21000.00"));
         current.setEffectiveFrom(LocalDate.of(2026, 9, 17));
         current.setEffectiveTo(null);
