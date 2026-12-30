@@ -71,6 +71,7 @@ export default function MyDocuments() {
   const [docType, setDocType] = useState(DOC_TYPES[0]);
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+    const uploadingRef = useRef(false);
   const fileRef = useRef(null);
   const cameraRef = useRef(null);
 
@@ -101,7 +102,9 @@ export default function MyDocuments() {
 
   const upload = async (e) => {
     e.preventDefault();
-    if (!file) return setError("Choose a file first.");
+       if (!file) return setError("Choose a file first.");
+    if (uploadingRef.current) return; // ignore a second click while the upload runs
+    uploadingRef.current = true;
     setUploading(true);
     setError("");
     try {

@@ -29,6 +29,7 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+    const submitting = useRef(false);
   const [progress, setProgress] = useState(0); // S-42
   const [preview, setPreview] = useState(""); // S-42 image preview url
   const [dragging, setDragging] = useState(false);
@@ -70,11 +71,14 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
     setDragging(false);
     if (!saving) pickFile(e.dataTransfer.files?.[0]);
   };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting.current) return; // ignore a second click while the upload is running
     if (!file) return setError("Please choose a file.");
+    if (form.ownerName.trim().length < 2) return setError("Enter the full name.");
+    if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) return setError("Enter a valid email address.");
 
+    submitting.current = true;
     setSaving(true);
     setProgress(0);
     setError("");
@@ -90,9 +94,9 @@ export default function UploadDocumentModal({ onClose, onUploaded }) {
     } catch (err) {
       setError(err.message || "Upload failed");
       setSaving(false);
+      submitting.current = false;
     }
   };
-
   const inputClass =
     "w-full rounded-xl border border-white/10 bg-slate-900/60 px-4 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-sky-500";
 

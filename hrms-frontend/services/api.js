@@ -6,7 +6,7 @@ const getToken = () =>
 const sessionExpired = () => {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
-  window.location.assign(new URL("/login", window.location.origin).href);
+  window.location.replace(new URL("/login", window.location.origin).href);
   return new Error("Session expired. Please log in again.");
 };
 
@@ -79,7 +79,11 @@ export const fetchBlobUrl = async (path) => {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (response.status === 401) throw sessionExpired();
-  if (!response.ok) throw new Error("Could not load the file");
+  if (!response.ok) {
+    const parsed = await parseError(response);
+    const generic = `Request failed (${response.status})`;
+    throw new Error(parsed && parsed !== generic ? parsed : "Could not load the file");
+  }
   return URL.createObjectURL(await response.blob());
 };
 
