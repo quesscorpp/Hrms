@@ -25,6 +25,18 @@ export default function MainLayout({ children }) {
     });
   }, [router]);
 
+  // Back button after logout: the browser can show the old page from its memory without
+  // running the check above again. This runs the check every time a page is shown.
+  useEffect(() => {
+    const onShow = (event) => {
+      if (event.persisted && !localStorage.getItem("token")) {
+        window.location.replace(new URL("/login", window.location.origin).href);
+      }
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   // the side menu tells us when it is collapsed / expanded
   useEffect(() => {
     const onState = (e) => setMenuOpen(Boolean(e.detail?.open));

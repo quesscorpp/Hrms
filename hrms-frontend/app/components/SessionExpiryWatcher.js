@@ -23,10 +23,11 @@ const expiryMs = () => {
 };
 
 const logoutNow = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
-  localStorage.removeItem("employeeId");
-  window.location.assign(new URL("/login", window.location.origin).href);
+  ["token", "user", "employeeId", "role", "fullName"].forEach((key) =>
+    localStorage.removeItem(key)
+  );
+  sessionStorage.clear();
+  window.location.replace(new URL("/login", window.location.origin).href);
 };
 
 export default function SessionExpiryWatcher() {
