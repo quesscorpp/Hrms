@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -22,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -38,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthController {
 
     private static final Logger log = LoggerFactory.getLogger(AuthController.class);
+    private static final long FORGOT_PASSWORD_COOLDOWN_SECONDS = 60L;
 
     private final JwtUtil jwtUtil;
     private final UserRepository userRepository;
@@ -52,6 +55,7 @@ public class AuthController {
     private String frontendUrl;
 
     private final Map<String, ResetTokenData> resetTokens = new ConcurrentHashMap<>();
+    private final Map<String, Instant> forgotPasswordLastRequestAt = new ConcurrentHashMap<>();
 
     private record ResetTokenData(String email, Instant expiresAt) {}
 
@@ -340,6 +344,35 @@ public class AuthController {
         }
 
         String canonicalEmail = userOptional.get().getEmail();
+        String rateLimitKey = canonicalEmail.trim().toLowerCase(Locale.ROOT);
+        Instant now = Instant.now();
+        final long[] waitSecondsHolder = new long[]{-1L};
+        forgotPasswordLastRequestAt.compute(rateLimitKey, (k, lastAt) -> {
+            if (lastAt != null) {
+                Instant unlockAt = lastAt.plusSeconds(FORGOT_PASSWORD_COOLDOWN_SECONDS);
+                if (now.isBefore(unlockAt)) {
+                    long remainingMillis = Duration.between(now, unlockAt).toMillis();
+                    waitSecondsHolder[0] = Math.max(
+                            1L,
+                            Math.min(FORGOT_PASSWORD_COOLDOWN_SECONDS, (remainingMillis + 999L) / 1000L)
+                    );
+                    return lastAt;
+                }
+            }
+            return now;
+        });
+
+        if (waitSecondsHolder[0] >= 0) {
+            long waitSeconds = waitSecondsHolder[0];
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, String.valueOf(waitSeconds))
+                    .body(Map.of(
+                            "success", false,
+                            "errorCode", "TOO_MANY_REQUESTS",
+                            "message", "Please wait " + waitSeconds + " seconds before requesting another password reset"
+                    ));
+        }
+
         String token = UUID.randomUUID().toString();
         resetTokens.put(token, new ResetTokenData(canonicalEmail, Instant.now().plus(15, ChronoUnit.MINUTES)));
 
@@ -355,7 +388,9 @@ public class AuthController {
         log.info("==========================================================");
 
         String templateData = "{\"resetLink\":\"" + resetLink + "\"}";
-        String sesRecipientEmail = canonicalEmail != null ? canonicalEmail.trim().toLowerCase(Locale.ROOT) : trimmedEmail.toLowerCase(Locale.ROOT);
+        String sesRecipientEmail = canonicalEmail != null
+                ? canonicalEmail.trim().toLowerCase(Locale.ROOT)
+                : trimmedEmail.toLowerCase(Locale.ROOT);
         emailService.sendTemplatedEmail(sesRecipientEmail, "PasswordResetTemplate", templateData);
 
         response.put("message", "Password reset link sent to " + canonicalEmail);

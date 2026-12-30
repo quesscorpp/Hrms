@@ -5,6 +5,7 @@ import com.hrms.backend.exception.FieldValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -57,7 +58,12 @@ public class GlobalExceptionHandler {
         String message = ex.getReason() != null && !ex.getReason().isBlank()
                 ? ex.getReason()
                 : resolved.getReasonPhrase();
-        return build(resolved, message, resolved.name(), Map.of());
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(resolved);
+        String retryAfter = ex.getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        if (retryAfter != null && !retryAfter.isBlank()) {
+            builder.header(HttpHeaders.RETRY_AFTER, retryAfter);
+        }
+        return builder.body(ApiResponse.error(message, resolved.name(), Map.of()));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
