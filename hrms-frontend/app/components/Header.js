@@ -17,9 +17,11 @@ export default function Header() {
       console.error("Logout error:", error);
     }
 
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-        window.location.replace(new URL("/login", window.location.origin).href);
+    ["token", "user", "employeeId", "role", "fullName"].forEach((key) =>
+      localStorage.removeItem(key)
+    );
+    sessionStorage.clear();
+    window.location.replace(new URL("/login", window.location.origin).href);
   };
 
   // First letter of the name for the avatar.
