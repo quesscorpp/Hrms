@@ -144,6 +144,7 @@ public class DepartmentController {
     }
 
     @PutMapping("/{id}")
+    @Transactional
     public ResponseEntity<?> updateDepartment(@PathVariable Long id,
                                               @RequestBody Department body,
                                               Authentication auth) {
@@ -180,7 +181,12 @@ public class DepartmentController {
         if (body.getDescription() != null) {
             existing.setDescription(body.getDescription());
         }
-        return ResponseEntity.ok(departmentRepository.save(existing));
+        try {
+            return ResponseEntity.ok(departmentRepository.save(existing));
+        } catch (DataIntegrityViolationException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "Department name or code already exists"));
+        }
     }
 
     @DeleteMapping("/{id}")
