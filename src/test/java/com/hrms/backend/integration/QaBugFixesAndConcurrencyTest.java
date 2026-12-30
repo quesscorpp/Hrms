@@ -12,6 +12,7 @@ import com.hrms.backend.service.TokenBlacklistService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -26,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.enabled=false",
         "app.queue.worker.enabled=false",
         "app.otp.email-mode=local",
-        "app.otp.resend-cooldown-seconds=30"
+        "app.otp.resend-cooldown-seconds=60"
 })
 class QaBugFixesAndConcurrencyTest {
 
@@ -212,6 +214,7 @@ class QaBugFixesAndConcurrencyTest {
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        AtomicReference<String> retryAfterRef = new AtomicReference<>();
 
         Callable<String> task = () -> {
             ready.countDown();
@@ -220,6 +223,9 @@ class QaBugFixesAndConcurrencyTest {
                 otpService.sendOtp("otp.race@hrms.test", null);
                 return "SENT";
             } catch (ResponseStatusException ex) {
+                if (ex.getStatusCode().value() == 429) {
+                    retryAfterRef.set(ex.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+                }
                 return "STATUS_" + ex.getStatusCode().value();
             }
         };
@@ -234,6 +240,9 @@ class QaBugFixesAndConcurrencyTest {
 
         assertEquals(1, outcomes.stream().filter("SENT"::equals).count(), "Only one OTP should be sent: " + outcomes);
         assertEquals(1, outcomes.stream().filter("STATUS_429"::equals).count(), "Second simultaneous click must get 429: " + outcomes);
+        assertNotNull(retryAfterRef.get(), "429 response must include Retry-After header");
+        long retrySeconds = Long.parseLong(retryAfterRef.get());
+        assertTrue(retrySeconds >= 1 && retrySeconds <= 60, "Expected Retry-After in 1..60s, got " + retrySeconds);
     }
 
     @Test
@@ -259,5 +268,13 @@ class QaBugFixesAndConcurrencyTest {
         MockHttpServletResponse arrRes = new MockHttpServletResponse();
         payrollLockFilter.doFilter(arrReq, arrRes, new MockFilterChain());
         assertEquals(200, arrRes.getStatus());
+
+        // 3. Missed-punch regularization for previous unlocked month passes PayrollLockFilter when 2026-12 is LOCKED
+        MockHttpServletRequest regReq = new MockHttpServletRequest("POST", "/api/v1/attendance/regularizations");
+        regReq.setContentType("application/json");
+        regReq.setContent("{\"employeeId\":1,\"attendanceDate\":\"2026-11-15\",\"missedType\":\"CHECK_IN\",\"requestedCheckIn\":\"09:15\",\"reason\":\"Previous month missed punch\"}".getBytes(StandardCharsets.UTF_8));
+        MockHttpServletResponse regRes = new MockHttpServletResponse();
+        payrollLockFilter.doFilter(regReq, regRes, new MockFilterChain());
+        assertEquals(200, regRes.getStatus());
     }
 }

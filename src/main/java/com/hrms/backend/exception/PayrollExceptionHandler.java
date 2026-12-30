@@ -3,6 +3,7 @@ package com.hrms.backend.exception;
 import com.hrms.backend.dto.common.ApiResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -46,9 +47,14 @@ public class PayrollExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<?> handleResponseStatus(ResponseStatusException ex) {
         String message = ex.getReason() != null ? ex.getReason() : ex.getMessage();
-        String code = HttpStatus.resolve(ex.getStatusCode().value()) != null
-                ? HttpStatus.resolve(ex.getStatusCode().value()).name() : "ERROR";
-        return ResponseEntity.status(ex.getStatusCode()).body(ApiResponse.error(message, code, Map.of()));
+        HttpStatus resolved = HttpStatus.resolve(ex.getStatusCode().value());
+        String code = resolved != null ? resolved.name() : "ERROR";
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.getStatusCode());
+        String retryAfter = ex.getHeaders().getFirst(HttpHeaders.RETRY_AFTER);
+        if (retryAfter != null && !retryAfter.isBlank()) {
+            builder.header(HttpHeaders.RETRY_AFTER, retryAfter);
+        }
+        return builder.body(ApiResponse.error(message, code, Map.of()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

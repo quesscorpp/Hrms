@@ -80,10 +80,10 @@ class GoldenPayrollTest {
 
         assertExactAmount("ESI Gross", "18000.00", money(res.get("grossSalary")));
         assertExactAmount("ESI PF (12%)", "1440.00", money(res.get("pf")));
-        assertExactAmount("ESI Contribution (0.75%)", "135.00", money(res.get("esi")));
+        assertExactAmount("ESI Contribution (1.75%)", "315.00", money(res.get("esi")));
         assertExactAmount("ESI PT", "150.00", money(res.get("professionalTax")));
-        assertExactAmount("ESI Deductions", "1725.00", money(res.get("totalDeductions")));
-        assertExactAmount("ESI Net Pay", "16275.00", money(res.get("netSalary")));
+        assertExactAmount("ESI Deductions", "1905.00", money(res.get("totalDeductions")));
+        assertExactAmount("ESI Net Pay", "16095.00", money(res.get("netSalary")));
     }
 
     @Test
@@ -96,10 +96,10 @@ class GoldenPayrollTest {
 
         assertExactAmount("Mid-Month Joiner Gross", "20000.00", money(res.get("grossSalary")));
         assertExactAmount("Mid-Month Joiner PF", "1440.00", money(res.get("pf")));
-        assertExactAmount("Mid-Month Joiner ESI (0.75%)", "150.00", money(res.get("esi")));
+        assertExactAmount("Mid-Month Joiner ESI (1.75%)", "350.00", money(res.get("esi")));
         assertExactAmount("Mid-Month Joiner PT", "150.00", money(res.get("professionalTax")));
-        assertExactAmount("Mid-Month Joiner Deductions", "1740.00", money(res.get("totalDeductions")));
-        assertExactAmount("Mid-Month Joiner Net Pay", "18260.00", money(res.get("netSalary")));
+        assertExactAmount("Mid-Month Joiner Deductions", "1940.00", money(res.get("totalDeductions")));
+        assertExactAmount("Mid-Month Joiner Net Pay", "18060.00", money(res.get("netSalary")));
     }
 
     @Test
