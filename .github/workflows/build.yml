@@ -44,6 +44,14 @@ jobs:
       - name: Install Frontend Dependencies
         working-directory: hrms-frontend
         run: npm ci
+        
+      - name: Lint Frontend
+        working-directory: hrms-frontend
+        run: npm run lint
+
+      - name: Typecheck Frontend
+        working-directory: hrms-frontend
+        run: npm run typecheck
 
       - name: Build Frontend
         working-directory: hrms-frontend
