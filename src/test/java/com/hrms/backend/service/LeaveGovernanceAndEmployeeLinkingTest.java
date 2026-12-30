@@ -49,6 +49,7 @@ class LeaveGovernanceAndEmployeeLinkingTest {
     @Autowired private RoleRepository roleRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private LeaveRequestRepository leaveRequestRepository;
+    @Autowired private LeaveBalanceRepository leaveBalanceRepository;
     @Autowired private AttendanceRepository attendanceRepository;
     @Autowired private PasswordEncoder passwordEncoder;
 
@@ -98,12 +99,25 @@ class LeaveGovernanceAndEmployeeLinkingTest {
         Employee hr = createEmpWithLogin("EMP802", "Bob", "Hr", "bob.hr@hrms.test", "HR_ADMIN", null);
         Employee emp = createEmpWithLogin("EMP803", "Charlie", "Dev", "charlie.dev@hrms.test", "EMPLOYEE", "alice.mgr@hrms.test");
 
-        // Manager applies for own leave
+        // Manager applies for own leave (seed target-year balance if date crosses into next calendar year)
+        LocalDate mgrLeaveDate = LocalDate.now().plusDays(2);
+        if (leaveBalanceRepository.findByEmployeeIdAndLeaveTypeIgnoreCaseAndYear(
+                mgr.getId(), "CASUAL", mgrLeaveDate.getYear()).isEmpty()) {
+            LeaveBalance balance = new LeaveBalance();
+            balance.setEmployeeId(mgr.getId());
+            balance.setLeaveType("CASUAL");
+            balance.setYear(mgrLeaveDate.getYear());
+            balance.setTotalAllocated(12.0);
+            balance.setUsedLeaves(0.0);
+            balance.setRemainingBalance(12.0);
+            leaveBalanceRepository.save(balance);
+        }
+
         LeaveRequest mgrLeave = new LeaveRequest();
         mgrLeave.setEmployeeId(mgr.getId());
         mgrLeave.setLeaveType("CASUAL");
-        mgrLeave.setStartDate(LocalDate.now().plusDays(2));
-        mgrLeave.setEndDate(LocalDate.now().plusDays(2));
+        mgrLeave.setStartDate(mgrLeaveDate);
+        mgrLeave.setEndDate(mgrLeaveDate);
         ResponseEntity<?> createdMgrLeaveResp = leaveWorkflowController.applyForLeave(mgrLeave, authAs(mgr.getEmail(), "MANAGER"));
         LeaveRequest savedMgrLeave = (LeaveRequest) createdMgrLeaveResp.getBody();
         assertNotNull(savedMgrLeave);

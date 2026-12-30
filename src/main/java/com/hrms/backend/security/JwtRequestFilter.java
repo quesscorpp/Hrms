@@ -30,6 +30,7 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         }
     }
 
+    // Only cache confirmed blacklisted (true) tokens so logout revocation takes effect immediately
     private final Map<String, CachedEntry<Boolean>> blacklistCache = new ConcurrentHashMap<>();
     private final Map<String, CachedEntry<UserDetails>> userCache = new ConcurrentHashMap<>();
 
@@ -43,13 +44,15 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         this.tokenBlacklistService = tokenBlacklistService;
     }
 
-    private boolean isBlacklistedCached(String jwt) {
+    private boolean isBlacklisted(String jwt) {
         CachedEntry<Boolean> cached = blacklistCache.get(jwt);
-        if (cached != null && cached.isValid()) {
-            return cached.value();
+        if (cached != null && cached.isValid() && Boolean.TRUE.equals(cached.value())) {
+            return true;
         }
         boolean blacklisted = tokenBlacklistService.isTokenBlacklisted(jwt);
-        blacklistCache.put(jwt, new CachedEntry<>(blacklisted, System.currentTimeMillis() + CACHE_TTL_MS));
+        if (blacklisted) {
+            blacklistCache.put(jwt, new CachedEntry<>(true, System.currentTimeMillis() + CACHE_TTL_MS));
+        }
         return blacklisted;
     }
 
@@ -73,10 +76,16 @@ public class JwtRequestFilter extends OncePerRequestFilter {
         String jwt = null;
 
         if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
-            jwt = authorizationHeader.substring(7);
+            jwt = authorizationHeader.substring(7).trim();
 
-            if (isBlacklistedCached(jwt)) {
+            if (isBlacklisted(jwt)) {
+                String origin = request.getHeader("Origin");
+                if (origin != null && response.getHeader("Access-Control-Allow-Origin") == null) {
+                    response.setHeader("Access-Control-Allow-Origin", origin);
+                }
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                response.setContentType("application/json");
+                response.getWriter().write("{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Session has been logged out. Please log in again.\"}");
                 return;
             }
 
