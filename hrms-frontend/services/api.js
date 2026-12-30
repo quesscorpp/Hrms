@@ -4,8 +4,10 @@ const getToken = () =>
   typeof window !== "undefined" ? localStorage.getItem("token") : null;
 
 const sessionExpired = () => {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
+  ["token", "user", "employeeId", "role", "fullName"].forEach((key) =>
+    localStorage.removeItem(key)
+  );
+  sessionStorage.clear();
   window.location.replace(new URL("/login", window.location.origin).href);
   return new Error("Session expired. Please log in again.");
 };
@@ -80,6 +82,7 @@ export const fetchBlobUrl = async (path) => {
   });
   if (response.status === 401) throw sessionExpired();
   if (!response.ok) {
+    // show the server's real reason (e.g. a blocked or infected file) when it sends one
     const parsed = await parseError(response);
     const generic = `Request failed (${response.status})`;
     throw new Error(parsed && parsed !== generic ? parsed : "Could not load the file");
