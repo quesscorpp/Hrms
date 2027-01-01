@@ -5,12 +5,12 @@
 //   toast.success("Saved");   toast.error("Something failed");   toast.info("...");   toast.warning("...");
 //   toast.bulk({ label: "Employees", total: 50, success: 45, failed: 5, failures: ["Ravi - no bank account", ...] })
 //        -> "45/50 Employees Processed Successfully, 5 Failed"  (+ the first failure reasons)
+// Only ONE toast is shown at a time: a new toast replaces the current one (no stacking on repeated failures).
 // ToastProvider is placed once in MainLayout, so every page can use it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 const ToastContext = createContext(null);
 const AUTO_CLOSE_MS = { success: 4000, info: 4000, warning: 7000, error: 8000 };
-const MAX_TOASTS = 5;
 
 const STYLE = {
   success: "border-green-500/40 bg-green-500/15 text-green-100",
@@ -28,7 +28,8 @@ export function ToastProvider({ children }) {
 
   const push = useCallback((type, message, details = []) => {
     const id = nextId.current++;
-    setToasts((list) => [...list, { id, type, message, details }].slice(-MAX_TOASTS));
+    // one toast at a time: a new one REPLACES the old one; the same message again keeps the current toast
+    setToasts((list) => (list[0] && list[0].type === type && list[0].message === message ? list : [{ id, type, message, details }]));
     return id;
   }, []);
 
