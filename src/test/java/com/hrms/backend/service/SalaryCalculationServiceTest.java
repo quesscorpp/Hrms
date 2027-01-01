@@ -45,7 +45,7 @@ class SalaryCalculationServiceTest {
         assertEquals(0.0, service.calculatePF(0), 0.001);
     }
 
-    // ESI Test 4: Below Threshold
+    // ESI Test 4: Below Threshold (1.75%)
     @Test
     void testESIBelowThreshold() {
         assertEquals(350.0, service.calculateESI(20000), 0.001);
@@ -55,6 +55,43 @@ class SalaryCalculationServiceTest {
     @Test
     void testESIAboveThreshold() {
         assertEquals(0.0, service.calculateESI(22000), 0.001);
+    }
+
+    // HRMS-34: Comprehensive 1.75% ESI rate, rounding, boundary, and DB-config checks
+    @Test
+    void testEsiAt175Percent_roundingBoundariesAndStatutoryConfig() {
+        assertEquals(0.0175, SalaryCalculationService.ESI_RATE, 0.000001);
+
+        // Exact 1.75% calculations below the 21,000 gross ceiling
+        assertEquals(175.00, service.calculateESI(10000.0), 0.001);
+        assertEquals(262.50, service.calculateESI(15000.0), 0.001);
+        assertEquals(350.00, service.calculateESI(20000.0), 0.001);
+        // 20999 * 0.0175 = 367.4825 -> HALF_UP = 367.48
+        assertEquals(367.48, service.calculateESI(20999.0), 0.001);
+
+        // Boundary & non-positive gross values
+        assertEquals(0.0, service.calculateESI(21000.0), 0.001);
+        assertEquals(0.0, service.calculateESI(21001.0), 0.001);
+        assertEquals(0.0, service.calculateESI(0.0), 0.001);
+        assertEquals(0.0, service.calculateESI(-5000.0), 0.001);
+
+        // Full breakdown reflects 1.75% ESI for gross = 20,000
+        Map<String, Object> breakdown = service.calculateSalaryBreakdown(
+                12000.0, 5000.0, 3000.0, 0.0, 0, 30, "Telangana");
+        assertEquals(20000.0, ((Number) breakdown.get("grossSalary")).doubleValue(), 0.001);
+        assertEquals(350.0, ((Number) breakdown.get("esi")).doubleValue(), 0.001);
+
+        // Active StatutoryConfig seeded at 1.75% / 21,000 ceiling
+        StatutoryConfigService cfgService = mock(StatutoryConfigService.class);
+        StatutoryConfig cfg = new StatutoryConfig();
+        cfg.setEsiPercent(new BigDecimal("1.75"));
+        cfg.setEsiGrossThreshold(new BigDecimal("21000.00"));
+        when(cfgService.getActiveConfig(any())).thenReturn(cfg);
+
+        SalaryCalculationService configuredService = new SalaryCalculationService(
+                new DynamicFormulaEngine(), new ArrearsCalculationService(), cfgService, null, null);
+        assertEquals(350.00, configuredService.calculateESI(20000.0), 0.001);
+        assertEquals(0.0, configuredService.calculateESI(21000.0), 0.001);
     }
 
     // V-28 Test 6: HALF_UP rounding - 10.005

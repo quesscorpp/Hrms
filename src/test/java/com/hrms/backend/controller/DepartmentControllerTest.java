@@ -155,4 +155,32 @@ class DepartmentControllerTest {
         when(shiftRepository.findById(99L)).thenReturn(Optional.empty());
         assertEquals(HttpStatus.NOT_FOUND, controller.assignShiftToDepartment(5L, Map.of("shiftId", 99L), hrAuth).getStatusCode());
     }
+
+    @Test
+    void duplicateConstraintViolationOnCreateAndUpdateReturns409() {
+        Branch branch = new Branch();
+        branch.setId(1L);
+
+        Department createReq = new Department();
+        createReq.setName("Finance");
+        createReq.setBranch(branch);
+
+        when(departmentRepository.existsByNameIgnoreCase("Finance")).thenReturn(false);
+        when(branchRepository.findById(1L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(branch));
+        when(departmentRepository.save(any(Department.class)))
+                .thenThrow(new DataIntegrityViolationException("uq_departments_name"));
+
+        assertEquals(HttpStatus.CONFLICT, controller.createDepartment(createReq, hrAuth).getStatusCode());
+
+        Department existing = new Department();
+        existing.setId(10L);
+        existing.setName("Operations");
+        when(departmentRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(departmentRepository.existsByNameIgnoreCaseAndIdNot("Finance", 10L)).thenReturn(false);
+
+        Department renameReq = new Department();
+        renameReq.setName("Finance");
+        assertEquals(HttpStatus.CONFLICT, controller.updateDepartment(10L, renameReq, hrAuth).getStatusCode());
+    }
 }
