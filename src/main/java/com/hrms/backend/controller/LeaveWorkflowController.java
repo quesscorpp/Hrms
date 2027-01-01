@@ -14,6 +14,9 @@ import com.hrms.backend.repository.LeaveRequestRepository;
 import com.hrms.backend.repository.UserRepository;
 import com.hrms.backend.service.AuditTrailService;
 import com.hrms.backend.service.EmailNotificationService;
+import com.hrms.backend.service.TeamCalendarService;
+import com.hrms.backend.service.TeamProjectService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +49,7 @@ public class LeaveWorkflowController {
     private final S3Presigner s3Presigner;
     private final String bucketName;
     private final String storageType;
+    private final TeamCalendarService teamCalendarService;
 
     public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
                                    LeaveBalanceRepository leaveBalanceRepository,
@@ -56,8 +60,26 @@ public class LeaveWorkflowController {
                                    HolidayRepository holidayRepository,
                                    EmailNotificationService emailService,
                                    S3Presigner s3Presigner,
+                                   String bucketName,
+                                   String storageType) {
+        this(leaveRequestRepository, leaveBalanceRepository, leavePolicyRepository, auditTrailService,
+                userRepository, employeeRepository, holidayRepository, emailService, s3Presigner,
+                bucketName, storageType, null);
+    }
+
+    @Autowired
+    public LeaveWorkflowController(LeaveRequestRepository leaveRequestRepository,
+                                   LeaveBalanceRepository leaveBalanceRepository,
+                                   LeavePolicyRepository leavePolicyRepository,
+                                   AuditTrailService auditTrailService,
+                                   UserRepository userRepository,
+                                   EmployeeRepository employeeRepository,
+                                   HolidayRepository holidayRepository,
+                                   EmailNotificationService emailService,
+                                   S3Presigner s3Presigner,
                                    @Value("${aws.s3.bucket-name:local-test-bucket}") String bucketName,
-                                   @Value("${app.storage.type:local}") String storageType) {
+                                   @Value("${app.storage.type:local}") String storageType,
+                                   TeamCalendarService teamCalendarService) {
         this.leaveRequestRepository = leaveRequestRepository;
         this.leaveBalanceRepository = leaveBalanceRepository;
         this.leavePolicyRepository = leavePolicyRepository;
@@ -69,6 +91,7 @@ public class LeaveWorkflowController {
         this.s3Presigner = s3Presigner;
         this.bucketName = bucketName;
         this.storageType = storageType;
+        this.teamCalendarService = teamCalendarService;
     }
 
     private Optional<String> getRoleName(Authentication auth) {
@@ -182,7 +205,7 @@ public class LeaveWorkflowController {
         for (LeaveRequest lr : leaves) {
             Employee emp = empMap.get(lr.getEmployeeId());
             if (emp != null) {
-                lr.setEmployeeName(ManagerController.resolveFullName(emp));
+                lr.setEmployeeName(TeamProjectService.resolveEmployeeDisplayName(emp));
                 lr.setEmployeeCode(emp.getEmployeeCode());
             }
         }
@@ -251,6 +274,10 @@ public class LeaveWorkflowController {
     @GetMapping
     public ResponseEntity<List<LeaveRequest>> getAllLeaves(
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long deptId,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) Long projectId,
             Authentication auth) {
 
         List<LeaveRequest> results = (status != null && !status.isEmpty())
@@ -258,23 +285,31 @@ public class LeaveWorkflowController {
                 : leaveRequestRepository.findAll();
 
         if (auth != null) {
-            if (isAdminViewer(auth)) {
-                return ResponseEntity.ok(enrichLeaveList(results));
-            }
             if (isManagerOnly(auth)) {
-                Set<Long> teamIds = getDirectReportEmployeeIds(auth);
+                Set<Long> visibleIds = new HashSet<>(getDirectReportEmployeeIds(auth));
+                if (teamCalendarService != null) {
+                    visibleIds.addAll(teamCalendarService.getManagerTeamEmployeeIds(auth));
+                }
                 results = results.stream()
-                        .filter(lr -> lr.getEmployeeId() != null && teamIds.contains(lr.getEmployeeId()))
+                        .filter(lr -> lr.getEmployeeId() != null && visibleIds.contains(lr.getEmployeeId()))
                         .collect(Collectors.toList());
-                return ResponseEntity.ok(enrichLeaveList(results));
+            } else if (!isAdminViewer(auth)) {
+                Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
+                if (self.isEmpty()) {
+                    return ResponseEntity.ok(List.of());
+                }
+                Long selfId = self.get().getId();
+                results = results.stream()
+                        .filter(lr -> selfId.equals(lr.getEmployeeId()))
+                        .collect(Collectors.toList());
             }
-            Optional<Employee> self = employeeRepository.findFirstByEmailIgnoreCase(auth.getName());
-            if (self.isEmpty()) {
-                return ResponseEntity.ok(List.of());
-            }
-            Long selfId = self.get().getId();
+        }
+
+        Long effectiveDeptId = deptId != null ? deptId : departmentId;
+        if (teamCalendarService != null && (effectiveDeptId != null || teamId != null || projectId != null)) {
+            Set<Long> matchedIds = teamCalendarService.resolveFilteredEmployeeIds(effectiveDeptId, teamId, projectId);
             results = results.stream()
-                    .filter(lr -> selfId.equals(lr.getEmployeeId()))
+                    .filter(lr -> lr.getEmployeeId() != null && matchedIds.contains(lr.getEmployeeId()))
                     .collect(Collectors.toList());
         }
 
