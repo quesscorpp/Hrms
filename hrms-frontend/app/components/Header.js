@@ -4,6 +4,7 @@ import { LogOut } from "lucide-react";
 import { logoutUser } from "../../services/authService";
 import { useSession } from "../../services/features/utils/useSession.js";
 import ThemeToggle from "./ThemeToggle";
+import NotificationBell from "./NotificationBell";
 import RoleBadge from "./RoleBadge";
 import SessionExpiryWatcher from "./SessionExpiryWatcher";
 
@@ -56,6 +57,7 @@ export default function Header() {
           </div>
         </div>
 
+        <NotificationBell />
         <ThemeToggle />
 
         <button

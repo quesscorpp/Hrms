@@ -235,17 +235,22 @@ export default function AttendanceWidget({ employeeId: suppliedEmployeeId = "" }
   // ---- step 1: device binding + permissions, then open the selfie camera ----
   const beginCheckIn = async () => {
     if (busy.current || !canCheckIn) return;
-    setNotice({ type: "", message: "" });
+    busy.current = true; // locked from the very first click: rapid clicks cannot start extra attempts
+    try {
+      setNotice({ type: "", message: "" });
 
-    const bound = today?.boundDeviceId;
-    if (bound && bound !== getDeviceId()) {
-      return fail("This device is not registered for your account. Use your own device or ask HR to reset your device.", "Device not allowed");
+      const bound = today?.boundDeviceId;
+      if (bound && bound !== getDeviceId()) {
+        return fail("This device is not registered for your account. Use your own device or ask HR to reset your device.", "Device not allowed");
+      }
+      const [geo, cam] = await Promise.all([permissionState("geolocation"), permissionState("camera")]);
+      if (geo === "denied") return fail("Location permission is blocked. Allow location in your browser settings, then try again.", "Permission needed");
+      if (cam === "denied") return fail("Camera permission is blocked. Allow the camera in your browser settings, then try again.", "Permission needed");
+
+      setShowSelfie(true);
+    } finally {
+      busy.current = false; // released so step 2 (submitCheckIn) can run
     }
-    const [geo, cam] = await Promise.all([permissionState("geolocation"), permissionState("camera")]);
-    if (geo === "denied") return fail("Location permission is blocked. Allow location in your browser settings, then try again.", "Permission needed");
-    if (cam === "denied") return fail("Camera permission is blocked. Allow the camera in your browser settings, then try again.", "Permission needed");
-
-    setShowSelfie(true);
   };
 
   // ---- step 2: selfie taken -> read GPS -> send ----
