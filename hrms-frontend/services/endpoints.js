@@ -47,6 +47,14 @@ export const ENDPOINTS = {
   leaveAttachment: (id) => `/api/v1/leaves/${id}/attachment`, // GET { url }  (short-lived link)
   managerTeam: "/api/v1/manager/team", // GET  [{ id, employeeCode, name, department, designation }]
 
+  // HRMS-29 / HRMS-35 Teams and Projects (HR Admin and Super Admin edit, a Manager sees only own)
+  teams: "/api/v1/teams", // GET, POST
+  team: (id) => `/api/v1/teams/${id}`, // PUT, DELETE
+  teamMembers: (id) => `/api/v1/teams/${id}/members`, // POST { employeeId }
+  teamMember: (id, employeeId) => `/api/v1/teams/${id}/members/${employeeId}`, // DELETE
+  projects: "/api/v1/projects", // GET (?teamId= ?departmentId=), POST { name, teamId }
+  project: (id) => `/api/v1/projects/${id}`, // PUT, DELETE
+
   // S-12 Salary Structure
   payrollComponents: "/api/v1/payroll/components", // POST
   payrollStructure: "/api/v1/payroll/structure", // POST

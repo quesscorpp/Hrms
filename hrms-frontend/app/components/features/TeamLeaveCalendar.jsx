@@ -8,6 +8,7 @@
 // Hover (or keyboard focus) on a chip shows the employee name and leave type.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Alert from "./Alert.jsx";
+import TeamCalendarFilters, { NO_FILTERS, hasFilters } from "./TeamCalendarFilters.jsx";
 import { CalendarSkeleton } from "../Skeleton.js";
 import { getTeamLeaves } from "../../../services/features/teamCalendarService.js";
 import { getHolidays } from "../../../services/essService.js";
@@ -60,20 +61,21 @@ export default function TeamLeaveCalendar() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
   const [focusId, setFocusId] = useState(""); // highlight one employee
+  const [filters, setFilters] = useState(NO_FILTERS); // HRMS-35: department / team / project
   const [tip, setTip] = useState(null); // { text, sub, x, y }
   const box = useRef(null);
 
   const loadLeaves = useCallback(async () => {
     setLoading(true);
     setError("");
-    const r = await callApi(() => getTeamLeaves());
+    const r = await callApi(() => getTeamLeaves(filters));
     if (r.ok) setLeaves(Array.isArray(r.data) ? r.data : r.data?.content ?? []);
     else {
       setLeaves([]);
       setError(r.status === 401 || r.status === 403 ? "Access denied. Only managers and HR can view the team calendar." : getErrorMessage(r));
     }
     setLoading(false);
-  }, []);
+  }, [filters]);
 
   useEffect(() => { queueMicrotask(loadLeaves); }, [loadLeaves]);
 
@@ -113,6 +115,8 @@ export default function TeamLeaveCalendar() {
 
   return (
     <div className="rounded-2xl bg-[#111833] p-4 shadow-sm sm:p-6">
+      <TeamCalendarFilters value={filters} onChange={(next) => { setFilters(next); setSelected(null); setFocusId(""); }} />
+
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-xl font-bold text-slate-100" aria-live="polite">{MONTH_NAMES[month]} {year}</h2>
         <div className="flex gap-2">
@@ -146,7 +150,7 @@ export default function TeamLeaveCalendar() {
                 {tip.sub && <p className="text-slate-400">{tip.sub}</p>}
               </div>
             )}
-            {!error && (leaves || []).length === 0 && <p className="mt-4 text-center text-sm text-slate-400">No approved leaves found for your team.</p>}
+            {!error && (leaves || []).length === 0 && <p className="mt-4 text-center text-sm text-slate-400">{hasFilters(filters) ? "No approved leaves match these filters." : "No approved leaves found for your team."}</p>}
           </div>
 
           <aside aria-label="Team members on leave this month">
