@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import MainLayout from "../components/MainLayout";
 import ManagerApprovals from "../components/ManagerApprovals"; // Srilekha: S-11 approvals
 import TeamCalendar from "../components/TeamCalendar"; // Tintu: T-11 calendar
+import TeamsProjects from "../components/TeamsProjects"; // Srilekha: HRMS-29 teams and projects
 import { IS_DEMO } from "@/services/managerService";
 
 // Only managers use the Manager Portal. In demo mode a Super Admin may also open it,
@@ -15,6 +16,7 @@ const ALLOWED_ROLES = ["MANAGER", "HR_ADMIN", "SUPER_ADMIN"];
 export default function ManagerPortalPage() {
   const router = useRouter();
   const [allowed, setAllowed] = useState(false);
+  const [tab, setTab] = useState("approvals"); // "approvals" | "teams"
 
   useEffect(() => {
     // deferred one tick: React warns about setState called directly in an effect body
@@ -51,11 +53,35 @@ export default function ManagerPortalPage() {
         </p>
       )}
 
-      {/* Srilekha: Pending Approvals */}
-      <ManagerApprovals />
+      <div role="tablist" aria-label="Manager Portal sections" className="mb-6 flex gap-2">
+        {[
+          ["approvals", "Approvals & calendar"],
+          ["teams", "Teams & Projects"],
+        ].map(([id, text]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-full px-4 py-2 text-sm font-medium ${tab === id ? "bg-sky-500 text-white" : "bg-white/5 text-slate-300 hover:bg-white/10"}`}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
 
-      {/* Tintu: Team Attendance & Leave calendar */}
-      <TeamCalendar />
+      {tab === "approvals" ? (
+        <>
+          {/* Srilekha: Pending Approvals */}
+          <ManagerApprovals />
+
+          {/* Tintu: Team Attendance & Leave calendar */}
+          <TeamCalendar />
+        </>
+      ) : (
+        <TeamsProjects />
+      )}
     </MainLayout>
   );
 }
